@@ -6,7 +6,7 @@
 and 1.1.1.1 on Linux. It turns `warp-cli` into a window and a tray icon, so you can connect,
 pick a mode and change settings without the terminal. It also installs WARP for you.
 
-<img src="docs/home.png" width="288" alt="Rat WARP home screen, connected to Cloudflare WARP"> <img src="docs/settings.png" width="288" alt="Rat WARP settings, connection mode page"> <img src="docs/setup.png" width="288" alt="Rat WARP setup screen that installs Cloudflare WARP">
+<img src="docs/screenshots.png" alt="Rat WARP screens: home connected to Cloudflare WARP, connection mode, split tunnel, DNS with the Families filter, and setup">
 
 [Download](https://github.com/ratbase/rat-warp/releases/latest) ·
 [Website](https://ratbase.github.io/rat-warp/) ·
@@ -54,6 +54,11 @@ that installs it.
 **How do I use Cloudflare WARP on Linux without the terminal?**
 Cloudflare's Linux client is mostly `warp-cli`. Open Rat WARP and turn on the switch. On first
 launch it asks you to accept Cloudflare's terms, then it installs and registers WARP if needed.
+
+**Is WARP the same as the Cloudflare One Client?**
+Yes. In 2026 Cloudflare renamed its desktop WARP client to the Cloudflare One Client. WARP is
+still the name of the connection, and the Linux tools are still `warp-cli` and `warp-svc`. On
+phones the free app is called 1.1.1.1.
 
 **Is Rat WARP made by Cloudflare?**
 No. It is a community app that runs Cloudflare's official `warp-cli` and `warp-svc`. It sends
