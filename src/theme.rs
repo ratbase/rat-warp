@@ -4,22 +4,28 @@ use std::sync::OnceLock;
 
 use gpui::{
     App, ClickEvent, Div, ElementId, Hsla, Rgba, SharedString, Stateful, Window, div, prelude::*,
-    px, rgb, rgba,
+    px, rgb,
 };
 
-pub const ORANGE: u32 = 0xf6821f;
-pub const AMBER: u32 = 0xffb84d;
-pub const BG: u32 = 0x0e1014;
-pub const SURFACE: u32 = 0x171a21;
-pub const SURFACE_HOVER: u32 = 0x1f232c;
-pub const SURFACE_PRESS: u32 = 0x262b36;
-pub const BORDER: u32 = 0x262a34;
-pub const TRACK_OFF: u32 = 0x2a2f3b;
-pub const TEXT: u32 = 0xeceef3;
-pub const MUTED: u32 = 0x9097a7;
-pub const FAINT: u32 = 0x5d6372;
-pub const RED: u32 = 0xff7b72;
-pub const RED_BG: u32 = 0x2a1517;
+// Dark values of Cloudflare's Kumo design tokens (github.com/cloudflare/kumo),
+// so rat-warp looks like the rest of Cloudflare's products.
+pub const ORANGE: u32 = 0xf6821f; // text-kumo-brand: connected state and logo
+pub const BLUE: u32 = 0x056dff; // kumo-brand: primary actions
+pub const AMBER: u32 = 0xff8904; // text-kumo-warning: transitions, managed notices
+pub const AMBER_TINT: u32 = 0x2b1a06; // kumo-warning-tint, darkened for long text
+pub const BG: u32 = 0x0b0b0b; // kumo-recessed
+pub const SURFACE: u32 = 0x141414; // kumo-base, lifted slightly to read without rings
+pub const SURFACE_HOVER: u32 = 0x262626; // kumo-fill
+pub const SURFACE_PRESS: u32 = 0x333333; // between kumo-fill and kumo-interact
+pub const BORDER: u32 = 0x262626; // kumo-hairline
+pub const TRACK_OFF: u32 = 0x404040; // kumo-interact
+pub const TEXT: u32 = 0xf5f5f5; // text-kumo-default
+pub const MUTED: u32 = 0xa1a1a1; // text-kumo-subtle
+pub const FAINT: u32 = 0x737373; // text-kumo-placeholder
+pub const RED: u32 = 0xff6467; // text-kumo-danger
+pub const RED_BG: u32 = 0x2a0a0b; // kumo-danger-tint, darkened for long text
+pub const SELECTED_BG: u32 = 0x1f1206; // orange wash behind the selected mode
+pub const WHITE: u32 = 0xffffff;
 
 static FONTS: OnceLock<(SharedString, SharedString)> = OnceLock::new();
 
@@ -204,6 +210,47 @@ pub fn button(
         .child(label.into())
 }
 
+/// Filled orange call to action, one per step or screen.
+pub fn primary_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    enabled: bool,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .px_4()
+        .h(px(34.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_lg()
+        .text_sm()
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .bg(rgb(BLUE))
+        .text_color(rgb(WHITE))
+        .when(enabled, |d| {
+            d.cursor_pointer()
+                .hover(|s| s.opacity(0.9))
+                .active(|s| s.opacity(0.75))
+        })
+        .when(!enabled, |d| d.opacity(0.5))
+        .child(label.into())
+}
+
+pub fn code_block(text: &str) -> Div {
+    div()
+        .p_3()
+        .rounded_lg()
+        .bg(rgb(BG))
+        .border_1()
+        .border_color(rgb(BORDER))
+        .font_family(mono_font())
+        .text_xs()
+        .text_color(rgb(MUTED))
+        .children(text.lines().map(|l| div().child(l.to_string())))
+}
+
 pub fn link(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     div()
         .id(id)
@@ -219,7 +266,7 @@ pub fn notice(text: impl Into<SharedString>) -> Div {
     div()
         .p_3()
         .rounded_lg()
-        .bg(rgba(0xf6821f1a))
+        .bg(rgb(AMBER_TINT))
         .text_sm()
         .text_color(rgb(AMBER))
         .child(text.into())
@@ -279,7 +326,7 @@ pub fn toggle_row(
         .flex()
         .when(on, |d| d.justify_end())
         .bg(rgb(if on { ORANGE } else { TRACK_OFF }))
-        .child(div().size(px(16.)).rounded_full().bg(rgb(0xffffff)));
+        .child(div().size(px(16.)).rounded_full().bg(rgb(WHITE)));
     div()
         .id(id)
         .flex()

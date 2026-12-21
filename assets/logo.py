@@ -8,19 +8,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-# '#' rat body, 'o' ear rim (or eye inside the head), '=' / '-' warp streaks, '~' tail, '.' empty.
-GRID = """\
-.............oo.....
-............o##o....
-====.....########...
-.......###########..
-===..#########o####.
-....################
---..##############..
-...############.....
-..~~.##.....##......
-~~..................
-"""
+# logo.txt legend: '#' body, 'o' ear rim, '=' '-' warp streaks, '~' tail, '.' empty.
+GRID = (Path(__file__).parent / "logo.txt").read_text()
 
 BG = (14, 16, 20)
 ORANGE = (246, 130, 31)

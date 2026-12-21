@@ -1,5 +1,6 @@
 //! App-wide WARP state. Outlives the window so the tray keeps working when it is closed.
 
+use crate::setup::{self, Setup};
 use crate::tray::{TrayHandle, TrayStatus};
 use crate::warp::{self, Details, Live};
 use gpui::{Context, SharedString, SystemNotification, Task};
@@ -9,6 +10,8 @@ const TICK: Duration = Duration::from_secs(1);
 const DETAILS_EVERY: u32 = 10;
 const IDLE_POLL_EVERY: u32 = 5;
 /// Status changes this soon after a user action are expected, not worth a notification.
+const SETUP_RECHECK_PENDING: Duration = Duration::from_secs(3);
+const SETUP_RECHECK_DONE: Duration = Duration::from_secs(30);
 const QUIET_AFTER_ACTION: Duration = Duration::from_secs(20);
 
 #[derive(Default)]
@@ -46,6 +49,8 @@ pub struct WarpState {
     pub busy: bool,
     pub error: Option<SharedString>,
     pub speed: SpeedTest,
+    pub setup: Option<Setup>,
+    pub setup_busy: bool,
     last_action: Option<Instant>,
     tray: Option<TrayHandle>,
     _tasks: Vec<Task<()>>,
@@ -56,9 +61,15 @@ impl WarpState {
         let ticker = cx.spawn(async move |this, cx| {
             let mut tick = 0u32;
             loop {
-                let Ok(connected) = this.read_with(cx, |s, _| s.is_on()) else {
+                let Ok((connected, ready)) = this.read_with(cx, |s, _| (s.is_on(), s.is_ready()))
+                else {
                     break;
                 };
+                if !ready {
+                    tick = tick.wrapping_add(1);
+                    cx.background_executor().timer(TICK).await;
+                    continue;
+                }
                 let full = tick.is_multiple_of(DETAILS_EVERY);
                 if connected || full || tick.is_multiple_of(IDLE_POLL_EVERY) {
                     let res = cx
@@ -82,6 +93,9 @@ impl WarpState {
         });
         let listener = cx.spawn(async move |this, cx| {
             while rx.recv().await.is_ok() {
+                if !this.read_with(cx, |s, _| s.is_ready()).unwrap_or(false) {
+                    continue;
+                }
                 let res = cx
                     .background_executor()
                     .spawn(async { warp::poll(true) })
@@ -89,6 +103,25 @@ impl WarpState {
                 if this.update(cx, |s, cx| s.apply(res, cx)).is_err() {
                     break;
                 }
+            }
+        });
+
+        let setup_watch = cx.spawn(async move |this, cx| {
+            loop {
+                let setup = cx
+                    .background_executor()
+                    .spawn(async { detect_setup() })
+                    .await;
+                let done = setup.complete();
+                if this.update(cx, |s, cx| s.set_setup(setup, cx)).is_err() {
+                    break;
+                }
+                let wait = if done {
+                    SETUP_RECHECK_DONE
+                } else {
+                    SETUP_RECHECK_PENDING
+                };
+                cx.background_executor().timer(wait).await;
             }
         });
 
@@ -100,15 +133,79 @@ impl WarpState {
             busy: false,
             error: None,
             speed: SpeedTest::Idle,
+            setup: None,
+            setup_busy: false,
             last_action: None,
             tray,
-            _tasks: vec![ticker, listener],
+            _tasks: vec![ticker, listener, setup_watch],
         }
     }
 
     pub fn is_on(&self) -> bool {
         self.pending_on
             .unwrap_or_else(|| self.live.as_ref().is_some_and(Live::wants_on))
+    }
+
+    /// Setup is known to be complete, so warp-cli calls can succeed.
+    pub fn is_ready(&self) -> bool {
+        self.setup.as_ref().is_some_and(Setup::complete)
+    }
+
+    pub fn needs_setup(&self) -> bool {
+        self.setup.as_ref().is_some_and(|s| !s.complete())
+    }
+
+    fn set_setup(&mut self, setup: Setup, cx: &mut Context<Self>) {
+        if self.setup.as_ref() != Some(&setup) {
+            if setup.complete() {
+                self.error = None;
+                self.refresh(cx);
+            }
+            self.setup = Some(setup);
+            cx.notify();
+        }
+    }
+
+    /// Full poll right away, for when warp-cli just became usable.
+    fn refresh(&self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async { warp::poll(true) })
+                .await;
+            this.update(cx, |s, cx| s.apply(res, cx)).ok();
+        })
+        .detach();
+    }
+
+    /// Runs a setup step, then re-detects which steps are done.
+    pub fn run_setup(
+        &mut self,
+        action: impl FnOnce() -> anyhow::Result<()> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        if self.setup_busy {
+            return;
+        }
+        self.setup_busy = true;
+        self.error = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let (acted, setup) = cx
+                .background_executor()
+                .spawn(async move { (action(), detect_setup()) })
+                .await;
+            this.update(cx, |s, cx| {
+                s.setup_busy = false;
+                s.set_setup(setup, cx);
+                if let Err(err) = acted {
+                    s.error = Some(format!("{err:#}").into());
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     pub fn org_label(&self) -> String {
@@ -250,4 +347,15 @@ impl WarpState {
         })
         .detach();
     }
+}
+
+/// `RAT_WARP_PREVIEW_SETUP=1` pretends nothing is installed, to preview the setup screen.
+fn detect_setup() -> Setup {
+    let mut setup = setup::detect();
+    if std::env::var_os("RAT_WARP_PREVIEW_SETUP").is_some() {
+        setup.installed = false;
+        setup.service_running = false;
+        setup.registered = false;
+    }
+    setup
 }

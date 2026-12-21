@@ -1,5 +1,6 @@
 mod icon;
 mod input;
+mod setup;
 mod state;
 mod theme;
 mod tray;

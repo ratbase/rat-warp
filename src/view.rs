@@ -1,10 +1,11 @@
 use crate::input::{Submit, TextInput};
+use crate::setup::{self, InstallPlan};
 use crate::state::{SpeedTest, WarpState};
 use crate::theme::*;
 use crate::warp::{self, Details};
 use gpui::{
     Animation, AnimationExt, AnyElement, App, ClickEvent, ClipboardItem, Context, ElementId,
-    Entity, SharedString, Subscription, Window, div, ease_out_quint, prelude::*, px, rgb, rgba,
+    Entity, SharedString, Subscription, Window, div, ease_out_quint, prelude::*, px, rgb,
 };
 use std::time::Duration;
 
@@ -113,6 +114,9 @@ pub struct MainView {
     split_input: Entity<TextInput>,
     fallback_input: Entity<TextInput>,
     ssid_input: Entity<TextInput>,
+    team_input: Entity<TextInput>,
+    show_install_script: bool,
+    confirm_delete: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -121,6 +125,7 @@ impl MainView {
         let split_input = cx.new(|cx| TextInput::new("IP, CIDR or hostname", cx));
         let fallback_input = cx.new(|cx| TextInput::new("example.internal", cx));
         let ssid_input = cx.new(|cx| TextInput::new("Wi-Fi name (SSID)", cx));
+        let team_input = cx.new(|cx| TextInput::new("Zero Trust team name", cx));
 
         let on_submit = |f: fn(&str) -> anyhow::Result<()>| {
             move |this: &mut Self, _: Entity<TextInput>, ev: &Submit, cx: &mut Context<Self>| {
@@ -133,6 +138,12 @@ impl MainView {
             cx.subscribe(&split_input, on_submit(warp::add_split)),
             cx.subscribe(&fallback_input, on_submit(warp::add_fallback)),
             cx.subscribe(&ssid_input, on_submit(warp::add_trusted_ssid)),
+            cx.subscribe(&team_input, |this, _, ev: &Submit, cx| {
+                let team = ev.0.clone();
+                this.state.update(cx, |s, cx| {
+                    s.run_setup(move || setup::register(Some(&team)), cx)
+                });
+            }),
         ];
 
         Self {
@@ -143,6 +154,9 @@ impl MainView {
             split_input,
             fallback_input,
             ssid_input,
+            team_input,
+            show_install_script: false,
+            confirm_delete: false,
             _subs: subs,
         }
     }
@@ -179,7 +193,7 @@ impl MainView {
             .top(px(inset))
             .size(px(KNOB))
             .rounded_full()
-            .bg(rgb(0xffffff))
+            .bg(rgb(WHITE))
             .shadow_md()
             .with_animation(
                 ElementId::from(SharedString::from(format!("knob-{on}"))),
@@ -313,6 +327,7 @@ impl MainView {
                 .items_center()
                 .child(
                     div()
+                        .flex_1()
                         .text_sm()
                         .text_color(rgb(MUTED))
                         .child("Measures through the tunnel and your network."),
@@ -385,7 +400,7 @@ impl MainView {
                     .rounded_lg()
                     .border_1()
                     .border_color(rgb(if active { ORANGE } else { BORDER }))
-                    .when(active, |d| d.bg(rgba(0xf6821f14)))
+                    .when(active, |d| d.bg(rgb(SELECTED_BG)))
                     .when(!allowed && !active, |d| d.opacity(0.45))
                     .when(allowed && !active && !s.busy, |d| {
                         d.cursor_pointer()
@@ -470,7 +485,7 @@ impl MainView {
         };
         let split = section("Split tunnel")
             .child(div().text_sm().text_color(rgb(MUTED)).child(verb))
-            .child(add_row(&self.split_input))
+            .child(add_row(&self.split_input, "Add"))
             .when(rules.is_empty(), |sec| sec.child(empty("No rules.")))
             .children(rules.iter().take(shown).map(|e| {
                 let v = e.value.clone();
@@ -502,7 +517,9 @@ impl MainView {
             ))
             .child(caption("Families filter"))
             .when(!consumer, |sec| {
-                sec.child(notice("Personal accounts only. Your organization sets DNS filtering."))
+                sec.child(notice(
+                    "Personal accounts only. Your organization sets DNS filtering.",
+                ))
             })
             .child(segmented(
                 "families",
@@ -522,7 +539,7 @@ impl MainView {
                     .text_color(rgb(FAINT))
                     .child("These resolve with your local DNS instead of Cloudflare."),
             )
-            .child(add_row(&self.fallback_input))
+            .child(add_row(&self.fallback_input, "Add"))
             .child(
                 div()
                     .flex()
@@ -567,7 +584,7 @@ impl MainView {
                     act(&self.state, move || warp::set_trusted_ethernet(on))
                 },
             ))
-            .when(consumer, |sec| sec.child(add_row(&self.ssid_input)))
+            .when(consumer, |sec| sec.child(add_row(&self.ssid_input, "Add")))
             .children(d.trusted_ssids.iter().map(|ssid| {
                 let v = ssid.clone();
                 removable_row(
@@ -611,7 +628,8 @@ impl MainView {
 
         let device = section("Device")
             .child(self.copy_row("device", "Device ID", d.device_id.clone(), cx))
-            .child(self.copy_row("pubkey", "Public key", d.public_key.clone(), cx));
+            .child(self.copy_row("pubkey", "Public key", d.public_key.clone(), cx))
+            .child(self.delete_registration_row(cx));
 
         stack().child(account).child(device).into_any_element()
     }
@@ -654,6 +672,137 @@ impl MainView {
             .on_click(cx.listener(move |this, _, _, cx| this.copy(key, value.clone(), cx)))
     }
 
+    fn render_setup(&self, s: &WarpState, cx: &Context<Self>) -> AnyElement {
+        let Some(setup) = s.setup.clone() else {
+            return empty("Checking…").into_any_element();
+        };
+        let busy = s.setup_busy;
+        let state = &self.state;
+
+        let plan = setup::install_plan(setup.distro);
+        let mut install = step(1, "Install the WARP client", setup.installed, true);
+        if !setup.installed {
+            install = match &plan {
+                InstallPlan::Root(script) => install
+                    .child(hint("Adds Cloudflare's package repository and installs cloudflare-warp. Your system asks for your password."))
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(primary_button("install", if busy { "Installing…" } else { "Install" }, !busy).when(!busy, |b| {
+                                let plan = plan.clone();
+                                b.on_click(setup_act(state, move || setup::install(&plan)))
+                            }))
+                            .child(link("show-script", if self.show_install_script { "Hide commands" } else { "Show commands" }).on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.show_install_script = !this.show_install_script;
+                                    cx.notify();
+                                }),
+                            )),
+                    )
+                    .when(self.show_install_script, |d| d.child(code_block(script))),
+                InstallPlan::Terminal(cmd) => install
+                    .child(hint("The AUR package builds as your user, so this opens a terminal. Follow the prompts there and come back."))
+                    .child(code_block(cmd))
+                    .child(primary_button("install", "Open terminal", !busy).when(!busy, |b| {
+                        let plan = plan.clone();
+                        b.on_click(setup_act(state, move || setup::install(&plan)))
+                    })),
+                InstallPlan::Manual => install.child(notice(
+                    "Install the cloudflare-warp package for your distribution from pkg.cloudflareclient.com, then come back.",
+                )),
+            };
+        }
+
+        let service = step(
+            2,
+            "Start the WARP service",
+            setup.service_running,
+            setup.installed,
+        )
+        .when(setup.installed && !setup.service_running, |d| {
+            d.child(hint(
+                "Starts warp-svc now and at every boot. Your system asks for your password.",
+            ))
+            .child(code_block("systemctl enable --now warp-svc"))
+            .child(
+                primary_button(
+                    "service",
+                    if busy { "Starting…" } else { "Start service" },
+                    !busy,
+                )
+                .when(!busy, |b| {
+                    b.on_click(setup_act(state, setup::start_service))
+                }),
+            )
+        });
+
+        let register = step(
+            3,
+            "Register this device",
+            setup.registered,
+            setup.service_running,
+        )
+        .when(setup.service_running && !setup.registered, |d| {
+            d.child(hint("Free WARP needs no account."))
+                .child(
+                    primary_button(
+                        "register",
+                        if busy {
+                            "Registering…"
+                        } else {
+                            "Use free WARP"
+                        },
+                        !busy,
+                    )
+                    .when(!busy, |b| {
+                        b.on_click(setup_act(state, || setup::register(None)))
+                    }),
+                )
+                .child(caption("Or join a Zero Trust organization"))
+                .child(hint("Your browser opens to sign in."))
+                .child(add_row(&self.team_input, "Join"))
+        });
+
+        stack()
+            .child(install)
+            .child(service)
+            .child(register)
+            .into_any_element()
+    }
+
+    fn delete_registration_row(&self, cx: &Context<Self>) -> impl IntoElement {
+        let confirm = self.confirm_delete;
+        let state = self.state.clone();
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .child(hint(if confirm {
+                "This signs the device out. You can register again from setup."
+            } else {
+                "Remove this device's registration."
+            }))
+            .child(
+                button(
+                    "delete-reg",
+                    if confirm { "Confirm delete" } else { "Delete" },
+                    true,
+                )
+                .when(confirm, |b| b.text_color(rgb(RED)).border_color(rgb(RED)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if this.confirm_delete {
+                        this.confirm_delete = false;
+                        state.update(cx, |s, cx| s.run_setup(setup::delete_registration, cx));
+                    } else {
+                        this.confirm_delete = true;
+                    }
+                    cx.notify();
+                })),
+            )
+    }
+
     fn render_tabs(&self, cx: &Context<Self>) -> impl IntoElement {
         div()
             .flex()
@@ -694,11 +843,19 @@ impl Render for MainView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.state.clone();
         let s = state.read(cx);
-        let body = match self.tab {
-            Tab::Status => self.render_status(s, cx),
-            Tab::Mode => self.render_modes(s),
-            Tab::Network => self.render_network(s, cx),
-            Tab::Account => self.render_account(s, cx),
+        let (header, body) = if s.needs_setup() {
+            (setup_header().into_any_element(), self.render_setup(s, cx))
+        } else {
+            let body = match self.tab {
+                Tab::Status => self.render_status(s, cx),
+                Tab::Mode => self.render_modes(s),
+                Tab::Network => self.render_network(s, cx),
+                Tab::Account => self.render_account(s, cx),
+            };
+            let header = div()
+                .child(self.render_hero(s))
+                .child(div().px_5().pb_3().child(self.render_tabs(cx)));
+            (header.into_any_element(), body)
         };
 
         div()
@@ -708,8 +865,7 @@ impl Render for MainView {
             .bg(rgb(BG))
             .text_color(rgb(TEXT))
             .font_family(ui_font())
-            .child(self.render_hero(s))
-            .child(div().px_5().pb_3().child(self.render_tabs(cx)))
+            .child(header)
             .when_some(s.error.clone(), |d, err| {
                 d.child(
                     div().px_5().pb_3().child(
@@ -736,6 +892,104 @@ impl Render for MainView {
     }
 }
 
+const LOGO: &str = include_str!("../assets/logo.txt");
+
+fn setup_header() -> impl IntoElement {
+    const CELL_W: f32 = 7.;
+    const CELL_H: f32 = 12.;
+    let art = div()
+        .flex()
+        .flex_col()
+        .font_family(mono_font())
+        .text_size(px(11.))
+        .text_color(rgb(ORANGE))
+        .children(LOGO.lines().map(|line| {
+            div().flex().h(px(CELL_H)).children(line.chars().map(|ch| {
+                div()
+                    .w(px(CELL_W))
+                    .flex()
+                    .justify_center()
+                    .when(ch != '.', |d| d.child(ch.to_string()))
+            }))
+        }));
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap_3()
+        .pt_6()
+        .pb_5()
+        .child(art)
+        .child(
+            div()
+                .text_2xl()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .child("Set up WARP"),
+        )
+        .child(
+            div()
+                .text_sm()
+                .text_color(rgb(MUTED))
+                .child("rat-warp drives Cloudflare's official client. Three steps."),
+        )
+}
+
+/// One numbered setup step. Steps after an unfinished one are dimmed.
+fn step(n: u8, title: &'static str, done: bool, reachable: bool) -> gpui::Div {
+    let badge = div()
+        .size(px(24.))
+        .flex_none()
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_xs()
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .when(done, |d| d.bg(rgb(ORANGE)).text_color(rgb(BG)).child("✓"))
+        .when(!done, |d| {
+            d.border_1()
+                .border_color(rgb(if reachable { ORANGE } else { FAINT }))
+                .text_color(rgb(if reachable { ORANGE } else { FAINT }))
+                .child(n.to_string())
+        });
+    div()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .p_4()
+        .rounded_xl()
+        .bg(rgb(SURFACE))
+        .border_1()
+        .border_color(rgb(if reachable && !done { ORANGE } else { BORDER }))
+        .when(!reachable && !done, |d| d.opacity(0.5))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .child(badge)
+                .child(
+                    div()
+                        .text_base()
+                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .child(title),
+                )
+                .when(done, |d| {
+                    d.child(
+                        div()
+                            .ml_auto()
+                            .text_sm()
+                            .text_color(rgb(MUTED))
+                            .child("Done"),
+                    )
+                }),
+        )
+}
+
+fn hint(text: impl Into<SharedString>) -> gpui::Div {
+    div().text_sm().text_color(rgb(MUTED)).child(text.into())
+}
+
 fn stack() -> gpui::Div {
     div().flex().flex_col().gap_3()
 }
@@ -756,12 +1010,12 @@ fn radio(on: bool) -> impl IntoElement {
         })
 }
 
-fn add_row(input: &Entity<TextInput>) -> impl IntoElement {
+fn add_row(input: &Entity<TextInput>, label: &'static str) -> impl IntoElement {
     let target = input.clone();
     div().flex().gap_2().child(input.clone()).child(
         button(
             SharedString::from(format!("add-{}", input.entity_id())),
-            "Add",
+            label,
             true,
         )
         .on_click(move |_, _, cx| target.update(cx, |i, cx| i.submit(cx))),
@@ -819,5 +1073,20 @@ mod tests {
             "b594d12c…fd708c"
         );
         assert_eq!(short(""), "–");
+    }
+}
+
+/// Click handler that runs a setup step through the shared state.
+fn setup_act<F>(
+    state: &Entity<WarpState>,
+    f: F,
+) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static
+where
+    F: Fn() -> anyhow::Result<()> + Send + Clone + 'static,
+{
+    let state = state.clone();
+    move |_, _, cx| {
+        let f = f.clone();
+        state.update(cx, |s, cx| s.run_setup(f, cx));
     }
 }

@@ -22,7 +22,7 @@ Cloudflare's own Linux client includes a small tray icon (`warp-taskbar`) and th
 command line tool. rat-warp adds a full window on top of the official client. It does not replace
 or bundle any Cloudflare software. Every action runs through `warp-cli`.
 
-![Status screen](docs/status.png)
+<img src="docs/status.png" width="360" alt="Status screen"> <img src="docs/setup.png" width="360" alt="Setup screen">
 
 ## Features
 
@@ -46,12 +46,19 @@ or bundle any Cloudflare software. Every action runs through `warp-cli`.
 
 ## Requirements
 
-- The official Cloudflare WARP client (`warp-cli` and a running `warp-svc` daemon):
-  - Arch / CachyOS: `paru -S cloudflare-warp-bin`
-  - Debian, Ubuntu, Fedora, RHEL: see <https://pkg.cloudflareclient.com/>
-  - Start the daemon with `sudo systemctl enable --now warp-svc`
-  - Register once with `warp-cli registration new`
-- Wayland or X11, with a GPU that supports Vulkan.
+rat-warp controls Cloudflare's official client (`warp-cli` and the `warp-svc` daemon). If it is
+missing, rat-warp opens a setup screen with three steps:
+
+1. **Install the client.** On Debian, Ubuntu, Fedora and RHEL, rat-warp adds Cloudflare's package
+   repository and installs `cloudflare-warp`. Click **Show commands** to see exactly what runs.
+   On Arch-based systems it opens a terminal running `paru` or `yay`, because AUR packages must
+   not be built as root.
+2. **Start the service** with `systemctl enable --now warp-svc`.
+3. **Register the device**, either for free WARP or by joining a Zero Trust team (your browser
+   opens to sign in).
+
+Steps that need root run through `pkexec`, so your desktop shows its normal password dialog.
+rat-warp itself never runs as root. You also need Wayland or X11, and a GPU that supports Vulkan.
 
 ## Install
 
@@ -85,6 +92,7 @@ sudo apt install libxkbcommon-dev libwayland-dev libvulkan-dev libfontconfig-dev
 
 - `RAT_WARP_TAB=network cargo run` opens a specific tab (`status`, `mode`, `network`, `account`).
 - `rat-warp --hidden` starts in the tray without opening the window.
+- `RAT_WARP_PREVIEW_SETUP=1 cargo run` shows the setup screen even when everything is installed.
 - `cargo test` runs the unit tests.
 - `python3 assets/logo.py` regenerates the logo and icons from the ASCII grid.
 
@@ -93,8 +101,9 @@ sudo apt install libxkbcommon-dev libwayland-dev libvulkan-dev libfontconfig-dev
 | `src/warp.rs` | Runs `warp-cli` and parses its JSON output |
 | `src/state.rs` | Shared state, polling, live updates, notifications |
 | `src/view.rs` | The window and its four tabs |
-| `src/theme.rs` | Colors, fonts and the component kit |
+| `src/theme.rs` | Kumo color tokens, fonts and the component kit |
 | `src/input.rs` | Single-line text field |
+| `src/setup.rs` | Install, service and registration steps |
 | `src/tray.rs` | Tray icon and menu |
 | `src/icon.rs` | Embedded logo pixels |
 
