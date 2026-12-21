@@ -108,6 +108,7 @@ pub fn section_info(title: &'static str, about: impl Into<SharedString>) -> Div 
 
 pub fn caption(text: impl Into<SharedString>) -> impl IntoElement {
     div()
+        .font_family(mono_font())
         .text_xs()
         .font_weight(gpui::FontWeight::MEDIUM)
         .text_color(rgb(MUTED))

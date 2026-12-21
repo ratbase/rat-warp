@@ -1,5 +1,6 @@
 mod icon;
 mod input;
+mod motion;
 mod setup;
 mod speedtest;
 mod state;

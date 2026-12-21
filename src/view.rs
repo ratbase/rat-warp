@@ -1,4 +1,5 @@
 use crate::input::{Submit, TextInput};
+use crate::motion::{Phase, dot_field, enter, out_expo, spring, stagger};
 use crate::setup::{self, InstallPlan};
 use crate::speedtest::{self, TRACE_KEYS};
 use crate::state::{SpeedTest, WarpState};
@@ -6,14 +7,15 @@ use crate::theme::*;
 use crate::warp::{self, Details};
 use gpui::{
     Animation, AnimationExt, AnyElement, App, ClickEvent, ClipboardItem, Context, Div, ElementId,
-    Entity, Pixels, SharedString, Size, Stateful, Subscription, Window, div, ease_out_quint,
-    prelude::*, px, rgb, size,
+    Entity, Pixels, SharedString, Size, Stateful, Subscription, Window, div, prelude::*, px, rgb,
+    size,
 };
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const SIDEBAR_W: f32 = 200.;
 const CONTENT_MAX_W: f32 = 640.;
 const HOME_MAX_W: f32 = 460.;
+const FIELD_H: f32 = 150.;
 const SETUP_MAX_W: f32 = 480.;
 
 const LOGO_TXT: &str = include_str!("../assets/logo.txt");
@@ -123,6 +125,8 @@ pub struct MainView {
     state: Entity<WarpState>,
     /// `None` is the home screen.
     page: Option<Page>,
+    phase: Phase,
+    phase_changed: Instant,
     copied: Option<&'static str>,
     show_install_script: bool,
     confirm_delete: bool,
@@ -155,6 +159,8 @@ impl MainView {
         Self {
             state,
             page: Self::initial_page(),
+            phase: Phase::Off,
+            phase_changed: Instant::now(),
             copied: None,
             show_install_script: false,
             confirm_delete: false,
@@ -169,8 +175,8 @@ impl MainView {
     /// Window size that fits the home screen or a settings page.
     pub fn size_for(page: Option<Page>) -> Size<Pixels> {
         match page {
-            None => size(px(420.), px(600.)),
-            Some(_) => size(px(760.), px(600.)),
+            None => size(px(420.), px(640.)),
+            Some(_) => size(px(760.), px(640.)),
         }
     }
 
@@ -223,7 +229,6 @@ impl MainView {
         const TRAVEL: f32 = W - KNOB - 2. * INSET;
         let on = s.is_on();
         let locked = s.details.as_ref().is_some_and(|d| d.switch_locked);
-        let anim = || Animation::new(Duration::from_millis(280)).with_easing(ease_out_quint());
         let ease = move |t: f32| if on { t } else { 1. - t };
 
         let knob = div()
@@ -235,7 +240,7 @@ impl MainView {
             .shadow_md()
             .with_animation(
                 ElementId::from(SharedString::from(format!("knob-{on}"))),
-                anim(),
+                Animation::new(Duration::from_millis(560)).with_easing(spring),
                 move |el, t| el.left(px(INSET + TRAVEL * ease(t))),
             );
 
@@ -257,7 +262,7 @@ impl MainView {
             .child(knob)
             .with_animation(
                 ElementId::from(SharedString::from(format!("track-{on}"))),
-                anim(),
+                Animation::new(Duration::from_millis(420)).with_easing(out_expo),
                 move |el, t| el.bg(mix(TRACK_OFF, ORANGE, ease(t))),
             )
     }
@@ -276,17 +281,36 @@ impl MainView {
             .flex()
             .flex_col()
             .items_center()
-            .gap_4()
-            .py_6()
-            .child(self.render_switch(s))
+            .gap_2()
             .child(
+                div()
+                    .relative()
+                    .w_full()
+                    .h(px(FIELD_H))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(div().absolute().inset_0().child(dot_field(
+                        self.phase,
+                        self.phase_changed,
+                        FIELD_H,
+                    )))
+                    .child(self.render_switch(s)),
+            )
+            .child(enter(
                 div()
                     .text_2xl()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(rgb(color))
                     .child(title),
-            )
-            .child(div().text_sm().text_color(rgb(MUTED)).child(detail));
+                SharedString::from(format!("title-{title}")),
+                0,
+            ))
+            .child(enter(
+                div().text_sm().text_color(rgb(MUTED)).child(detail.clone()),
+                SharedString::from(format!("detail-{detail}")),
+                stagger(1),
+            ));
 
         let tunnel = s.live.as_ref().and_then(|l| l.tunnel.clone()).map(|t| {
             let get = |k| speedtest::get(&s.trace, k).map(str::to_owned);
@@ -306,29 +330,43 @@ impl MainView {
                     div()
                         .flex()
                         .gap_2()
-                        .child(tile(
-                            "Download",
-                            rate(s.throughput.down),
-                            format!("{} total", bytes(t.bytes_received)),
+                        .child(enter(
+                            tile(
+                                "Download",
+                                rate(s.throughput.down),
+                                format!("{} total", bytes(t.bytes_received)),
+                            ),
+                            "tile-down",
+                            stagger(2),
                         ))
-                        .child(tile(
-                            "Upload",
-                            rate(s.throughput.up),
-                            format!("{} total", bytes(t.bytes_sent)),
+                        .child(enter(
+                            tile(
+                                "Upload",
+                                rate(s.throughput.up),
+                                format!("{} total", bytes(t.bytes_sent)),
+                            ),
+                            "tile-up",
+                            stagger(3),
                         ))
-                        .child(tile(
-                            "Latency",
-                            t.latency_ms.map_or("–".into(), |ms| format!("{ms} ms")),
-                            "to the edge",
+                        .child(enter(
+                            tile(
+                                "Latency",
+                                t.latency_ms.map_or("–".into(), |ms| format!("{ms} ms")),
+                                "to the edge",
+                            ),
+                            "tile-latency",
+                            stagger(4),
                         )),
                 )
-                .child(
+                .child(enter(
                     section("Connection")
                         .when_some(mode, |d, m| d.child(row("Mode", m)))
                         .child(row("Cloudflare sees", seen))
                         .when_some(get("colo"), |d, c| d.child(row("Data center", c)))
                         .when_some(get("ip"), |d, ip| d.child(mono_row("Exit IP", ip))),
-                )
+                    "connection",
+                    stagger(5),
+                ))
         });
 
         scroll_page(
@@ -743,7 +781,7 @@ impl MainView {
                             .child(page.label()),
                     )
                     .when_some(s.error.clone(), |d, err| d.child(error_box(err)))
-                    .child(body),
+                    .child(enter(div().child(body), page.label(), 0)),
             ))
     }
 
@@ -860,6 +898,15 @@ impl Render for MainView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.state.clone();
         let s = state.read(cx);
+        let phase = match status_line(s).1 {
+            ORANGE => Phase::On,
+            AMBER => Phase::Busy,
+            _ => Phase::Off,
+        };
+        if phase != self.phase {
+            self.phase = phase;
+            self.phase_changed = Instant::now();
+        }
         let body = if s.needs_setup() {
             self.render_setup(s, cx).into_any_element()
         } else if let Some(page) = self.page {
@@ -935,21 +982,11 @@ fn error_box(err: SharedString) -> impl IntoElement {
 }
 
 fn setup_header() -> impl IntoElement {
-    let art = div()
-        .flex()
-        .flex_col()
-        .font_family(mono_font())
-        .text_size(px(11.))
-        .text_color(rgb(ORANGE))
-        .children(LOGO_TXT.lines().map(|line| {
-            div().flex().h(px(12.)).children(line.chars().map(|ch| {
-                div()
-                    .w(px(7.))
-                    .flex()
-                    .justify_center()
-                    .when(ch != '.', |d| d.child(ch.to_string()))
-            }))
-        }));
+    let art = div().id("pixel-rat").with_animation(
+        "pixel-rat",
+        Animation::new(Duration::from_millis(1100)),
+        |el, t| el.child(pixel_rat(t)),
+    );
     div()
         .flex()
         .flex_col()
@@ -969,6 +1006,42 @@ fn setup_header() -> impl IntoElement {
                 .text_color(rgb(MUTED))
                 .child("Three steps install and start Cloudflare's client."),
         )
+}
+
+/// The logo grid as round dots. Columns reveal left to right as `t` goes from 0 to 1,
+/// so the rat dashes in behind its warp streaks.
+fn pixel_rat(t: f32) -> impl IntoElement {
+    const CELL: f32 = 10.;
+    let lines: Vec<&str> = LOGO_TXT.lines().collect();
+    let cols = lines.iter().map(|l| l.len()).max().unwrap_or(1) as f32;
+    div()
+        .flex()
+        .flex_col()
+        .children(lines.into_iter().map(move |line| {
+            div()
+                .flex()
+                .children(line.chars().enumerate().map(move |(c, ch)| {
+                    let local = out_expo((t * 1.6 - c as f32 / cols * 0.6).clamp(0., 1.));
+                    let (dot, color) = match ch {
+                        '#' => (CELL * 0.8, ORANGE),
+                        'o' => (CELL * 0.8, AMBER),
+                        '=' | '-' | '~' => (CELL * 0.4, FAINT),
+                        _ => (0., BG),
+                    };
+                    div()
+                        .size(px(CELL))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            div()
+                                .size(px(dot * local))
+                                .rounded_full()
+                                .bg(rgb(color))
+                                .opacity(local),
+                        )
+                }))
+        }))
 }
 
 /// One numbered setup step. A step after an incomplete step is dimmed.

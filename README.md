@@ -22,6 +22,11 @@ The home screen has no settings. It shows:
 
 The app listens to `warp-cli -l status`, so a status change shows immediately.
 
+A grid of round dots surrounds the switch. The dots glow orange when WARP is on and grey when it
+is off. When the state changes, a ripple moves through the grid. While WARP connects, the dots
+pulse in amber. The motion uses easings from anime.js (`outExpo` and a spring) and a short
+stagger when the traffic tiles appear.
+
 The **Settings** button opens one page for each topic. To read an explanation, hover over a mode
 or over the **i** next to a heading. Rat WARP hides the settings that your Zero Trust organization
 controls.
@@ -109,6 +114,7 @@ sudo apt install libxkbcommon-dev libwayland-dev libvulkan-dev libfontconfig-dev
 | `src/state.rs` | Shared state, polling, live updates, notifications |
 | `src/view.rs` | The window: home screen, settings pages and setup screen |
 | `src/speedtest.rs` | Speed test and trace against Cloudflare's public endpoints |
+| `src/motion.rs` | Easings, entrance animations and the dot field |
 | `src/theme.rs` | Kumo color tokens, fonts and the UI components |
 | `src/input.rs` | Single-line text field |
 | `src/setup.rs` | Install, service and registration steps |
