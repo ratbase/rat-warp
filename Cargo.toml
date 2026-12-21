@@ -1,7 +1,11 @@
 [package]
-name = "warp-gpui"
+name = "rat-warp"
 version = "0.1.0"
 edition = "2024"
+description = "Native GPUI desktop client for Cloudflare WARP on Linux"
+license = "MIT"
+repository = "https://github.com/ratbase/rat-warp"
+keywords = ["cloudflare", "warp", "vpn", "gpui", "linux"]
 
 [dependencies]
 anyhow = "1.0.105"
@@ -9,3 +13,8 @@ gpui = "0.3"
 gpui_platform = { version = "0.3", default-features = false, features = ["font-kit", "wayland", "x11"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
