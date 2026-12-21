@@ -342,7 +342,7 @@ impl WarpState {
         } else {
             (
                 "WARP disconnected",
-                crate::view::humanize(live.reason.as_deref()),
+                crate::view::humanize(live.reason.as_deref()).unwrap_or_default(),
             )
         };
         cx.show_system_notification(SystemNotification {

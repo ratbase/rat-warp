@@ -22,7 +22,6 @@ rules keep that look consistent.
 | Place | Element |
 | --- | --- |
 | Home | Dot field around the switch, Geist Pixel status title |
-| Settings | Square marks in front of captions |
 | Buttons and loading text | Three-dot loader |
 | Setup | Logo drawn as dots |
 

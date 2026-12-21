@@ -89,18 +89,18 @@ pub fn section_info(title: &'static str, about: impl Into<SharedString>) -> Div 
     )
 }
 
-/// Mono label in capitals behind a small square, the one pixel motif in plain text.
+/// Heading of a section.
 pub fn caption(text: impl Into<SharedString>) -> Div {
     div()
-        .flex()
-        .items_center()
-        .gap_1p5()
-        .child(div().flex_none().size(px(4.)).bg(rgb(BORDER_HOVER)))
-        .font_family(MONO_FONT)
-        .text_size(px(11.))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(rgb(FAINT))
-        .child(text.into().to_uppercase())
+        .text_sm()
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(rgb(TEXT))
+        .child(text.into())
+}
+
+/// Small grey label above a value.
+pub fn label(text: &'static str) -> Div {
+    div().text_xs().text_color(rgb(MUTED)).child(text)
 }
 
 pub fn row(label: impl Into<SharedString>, value: impl Into<SharedString>) -> Div {
@@ -123,9 +123,10 @@ fn row_with(
         .items_center()
         .gap_4()
         .text_sm()
-        .child(div().text_color(rgb(MUTED)).child(label.into()))
+        .child(div().flex_none().text_color(rgb(MUTED)).child(label.into()))
         .child(
             div()
+                .min_w_0()
                 .font_family(font)
                 .text_color(rgb(TEXT))
                 .overflow_hidden()
@@ -150,7 +151,7 @@ pub fn stats(items: impl IntoIterator<Item = (&'static str, String)>) -> Div {
                     .px_3()
                     .py_3()
                     .when(i > 0, |d| d.border_l_1().border_color(rgb(BORDER)))
-                    .child(caption(label))
+                    .child(self::label(label))
                     .child(
                         div()
                             .font_family(MONO_FONT)
@@ -240,7 +241,7 @@ pub fn button(
         .bg(rgb(SURFACE))
         .border_color(rgb(BORDER_STRONG))
         .text_color(rgb(TEXT))
-        .when_some(icon_name, |d, i| d.pl_2p5().child(icon(i, 14., MUTED)))
+        .when_some(icon_name, |d, i| d.pl_2p5().child(icon(i, 14., TEXT)))
         .child(label.into())
         .when(enabled, |d| {
             d.hover(|s| s.bg(rgb(SURFACE_HOVER)).border_color(rgb(BORDER_HOVER)))
@@ -289,7 +290,7 @@ pub fn icon_button(
         .hover(|s| s.bg(rgb(SURFACE_HOVER)))
         .active(|s| s.bg(rgb(SURFACE_PRESS)))
         .tooltip(tip(label))
-        .child(hover_icon(icon_name, 16., MUTED, TEXT, "icon-button"))
+        .child(hover_icon(icon_name, 16., TEXT, WHITE, "icon-button"))
 }
 
 pub fn code_block(text: &str) -> Div {
@@ -407,7 +408,7 @@ fn remove_button(
         .group("remove")
         .hover(|s| s.bg(rgb(RED_BG)))
         .on_click(on_remove)
-        .child(hover_icon(Icon::Close, 12., FAINT, RED, "remove"))
+        .child(hover_icon(Icon::Close, 12., MUTED, RED, "remove"))
 }
 
 pub fn removable_row(
@@ -488,7 +489,7 @@ pub fn info(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful
         .flex_none()
         .group("info")
         .tooltip(tip(text))
-        .child(hover_icon(Icon::Info, 13., FAINT, TEXT, "info"))
+        .child(hover_icon(Icon::Info, 14., MUTED, TEXT, "info"))
 }
 
 #[cfg(test)]

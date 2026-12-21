@@ -1,6 +1,6 @@
 [package]
 name = "rat-warp"
-version = "0.7.1"
+version = "0.7.2"
 edition = "2024"
 description = "Native GPUI desktop client for Cloudflare WARP on Linux"
 license = "MIT"

@@ -305,7 +305,13 @@ impl MainView {
                     .text_color(rgb(color))
                     .child(title),
             )
-            .child(div().text_sm().text_color(rgb(MUTED)).child(detail));
+            .child(
+                div()
+                    .h(px(20.))
+                    .text_sm()
+                    .text_color(rgb(MUTED))
+                    .children(detail),
+            );
 
         let tunnel = s.live.as_ref().and_then(|l| l.tunnel.as_ref());
         let latency = tunnel
@@ -368,8 +374,8 @@ impl MainView {
                 .cursor_pointer()
                 .group("nav")
                 .child(
-                    icon(icon_name, 16., if active { ORANGE } else { FAINT }).when(!active, |i| {
-                        i.group_hover("nav", |st| st.text_color(rgb(MUTED)))
+                    icon(icon_name, 16., if active { ORANGE } else { MUTED }).when(!active, |i| {
+                        i.group_hover("nav", |st| st.text_color(rgb(TEXT)))
                     }),
                 )
                 .when(compact, |d| d.tooltip(tip(label)))
@@ -432,7 +438,7 @@ impl MainView {
                         .pt_3()
                         .border_t_1()
                         .border_color(rgb(BORDER))
-                        .child(caption(plan))
+                        .child(label(plan))
                         .children(org.map(|o| {
                             div()
                                 .text_sm()
@@ -728,8 +734,8 @@ impl MainView {
 
         stack()
             .child(
-                section("Account")
-                    .child(row("Plan", plan))
+                section("Plan")
+                    .child(row("Type", plan))
                     .when_some(d.organization.clone(), |sec, o| {
                         sec.child(row("Organization", o))
                     })
@@ -969,37 +975,28 @@ fn scroll_page(id: &'static str, max_w: f32, column: Div) -> impl IntoElement {
         .h_full()
         .overflow_y_scroll()
         .flex()
-        .justify_center()
+        .flex_col()
+        .items_center()
         .p_6()
-        .child(column.w_full().min_w_0().max_w(px(max_w)))
+        .child(column.flex_none().w_full().min_w_0().max_w(px(max_w)))
 }
 
 /// Title, color and a plain explanation of the current state.
-fn status_line(s: &WarpState) -> (&'static str, u32, String) {
+fn status_line(s: &WarpState) -> (&'static str, u32, Option<String>) {
+    let reason = |l: &warp::Live| humanize(l.reason.as_deref());
     match (&s.live, s.pending_on) {
-        (None, _) if s.error.is_some() => {
-            ("Unavailable", RED, "warp-svc is not responding.".into())
-        }
-        (None, _) => ("Checking…", MUTED, "Asking warp-svc for status.".into()),
-        (_, Some(true)) => (
-            "Connecting…",
-            AMBER,
-            "Opening a tunnel to Cloudflare.".into(),
+        (None, _) if s.error.is_some() => (
+            "Unavailable",
+            RED,
+            Some("warp-svc is not responding.".into()),
         ),
-        (_, Some(false)) => ("Disconnecting…", AMBER, "Closing the tunnel.".into()),
-        (Some(l), None) if l.connected() => {
-            let detail = match s.details.as_ref().and_then(|d| d.mode.as_deref()) {
-                Some("doh" | "dot") => "Your DNS lookups are private.",
-                Some("proxy") => "The proxy is ready on 127.0.0.1.",
-                _ => "Your Internet is private.",
-            };
-            ("Connected", ORANGE, detail.into())
-        }
-        (Some(l), None) if l.connecting() => ("Connecting…", AMBER, humanize(l.reason.as_deref())),
-        (Some(l), None) if l.disconnecting() => {
-            ("Disconnecting…", AMBER, humanize(l.reason.as_deref()))
-        }
-        (Some(l), None) => ("Disconnected", MUTED, humanize(l.reason.as_deref())),
+        (None, _) => ("Checking…", MUTED, None),
+        (_, Some(true)) => ("Connecting…", AMBER, None),
+        (_, Some(false)) => ("Disconnecting…", AMBER, None),
+        (Some(l), None) if l.connected() => ("Connected", ORANGE, None),
+        (Some(l), None) if l.connecting() => ("Connecting…", AMBER, reason(l)),
+        (Some(l), None) if l.disconnecting() => ("Disconnecting…", AMBER, reason(l)),
+        (Some(l), None) => ("Disconnected", MUTED, reason(l)),
     }
 }
 
@@ -1058,11 +1055,14 @@ fn render_about(cx: &Context<MainView>) -> AnyElement {
                 ),
         )
         .child(
-            section("What it is").child(div().text_sm().text_color(rgb(MUTED)).child(
-                "A small desktop app for Cloudflare WARP on Linux. It runs the official \
+            div()
+                .px_2()
+                .text_center()
+                .child(div().text_sm().text_color(rgb(MUTED)).child(
+                    "A small desktop app for Cloudflare WARP on Linux. It runs the official \
                          warp-cli for you, so you can turn WARP on and off, change settings and \
                          check your connection without a terminal.",
-            )),
+                )),
         )
         .child(
             section("Project")
@@ -1254,26 +1254,21 @@ pub fn short(s: &str) -> String {
     }
 }
 
-/// Turns warp-svc reason codes like `NetworkHealthy` into plain words.
-pub fn humanize(reason: Option<&str>) -> String {
-    match reason {
-        None => "Your traffic is not protected.".into(),
-        Some("Manual") => "Turned off.".into(),
-        Some("NetworkHealthy") => "Network is healthy.".into(),
-        Some(r) => {
-            let mut out = String::new();
-            for (i, ch) in r.chars().enumerate() {
-                if ch.is_uppercase() && i > 0 {
-                    out.push(' ');
-                    out.extend(ch.to_lowercase());
-                } else {
-                    out.push(ch);
-                }
-            }
-            out.push('.');
-            out
+/// Turns a warp-svc reason code like `CaptivePortalDetected` into plain words. Codes that
+/// only repeat the status (a manual switch, a healthy network) give `None`.
+pub fn humanize(reason: Option<&str>) -> Option<String> {
+    let r = reason.filter(|r| !matches!(*r, "Manual" | "NetworkHealthy"))?;
+    let mut out = String::new();
+    for (i, ch) in r.chars().enumerate() {
+        if ch.is_uppercase() && i > 0 {
+            out.push(' ');
+            out.extend(ch.to_lowercase());
+        } else {
+            out.push(ch);
         }
     }
+    out.push('.');
+    Some(out)
 }
 
 #[cfg(test)]
@@ -1282,12 +1277,13 @@ mod tests {
 
     #[test]
     fn humanizes_reasons() {
-        assert_eq!(humanize(Some("NetworkHealthy")), "Network is healthy.");
+        assert_eq!(humanize(Some("NetworkHealthy")), None);
+        assert_eq!(humanize(Some("Manual")), None);
         assert_eq!(
-            humanize(Some("CaptivePortalDetected")),
-            "Captive portal detected."
+            humanize(Some("CaptivePortalDetected")).as_deref(),
+            Some("Captive portal detected.")
         );
-        assert_eq!(humanize(None), "Your traffic is not protected.");
+        assert_eq!(humanize(None), None);
     }
 
     #[test]
