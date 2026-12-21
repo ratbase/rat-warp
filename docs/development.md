@@ -13,12 +13,18 @@ On Debian or Ubuntu, install the GPUI system libraries first:
 sudo apt install libxkbcommon-dev libwayland-dev libvulkan-dev libfontconfig-dev libxcb1-dev
 ```
 
+## AppImage
+
+`packaging/appimage.sh` builds `dist/Rat_WARP-<version>-x86_64.AppImage`. It compiles inside an
+Ubuntu 22.04 Docker image, so the AppImage runs on glibc 2.35 and newer. You need Docker.
+
 ## Flags
 
 - `rat-warp --hidden` starts in the tray.
 - `RAT_WARP_PAGE=dns` opens a settings page (`mode`, `split-tunnel`, `dns`, `networks`,
   `diagnostics`, `account`).
 - `RAT_WARP_PREVIEW_SETUP=1` shows the setup screen.
+- `RAT_WARP_PREVIEW_TERMS=1` shows the terms screen.
 - `python3 assets/logo.py` makes the logo and icons again from `assets/logo.txt`.
 
 ## Code
@@ -33,5 +39,6 @@ sudo apt install libxkbcommon-dev libwayland-dev libvulkan-dev libfontconfig-dev
 | `src/theme.rs` | Kumo colors, fonts and UI components |
 | `src/assets.rs` | Built-in Geist fonts and Lucide icons |
 | `src/setup.rs` | Install, service and registration steps |
+| `src/terms.rs` | Saves that the user accepted Cloudflare's terms |
 | `src/tray.rs`, `src/icon.rs` | Tray icon, menu and logo pixels |
 | `src/input.rs` | Single-line text field |

@@ -8,8 +8,14 @@
 
 ## Install
 
-Download the latest `rat-warp-<version>-x86_64-linux.tar.gz` from the
+Download the latest `Rat_WARP-<version>-x86_64.AppImage` from the
 [releases page](https://github.com/ratbase/rat-warp/releases), then run:
+
+```sh
+chmod +x Rat_WARP-*-x86_64.AppImage && ./Rat_WARP-*-x86_64.AppImage
+```
+
+Or install the tarball into `~/.local`:
 
 ```sh
 tar xf rat-warp-*-x86_64-linux.tar.gz

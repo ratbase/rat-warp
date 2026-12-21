@@ -1,5 +1,13 @@
 # Features
 
+## Terms
+
+On first launch, Rat WARP asks you to accept Cloudflare's
+[Terms of Service](https://www.cloudflare.com/application/terms/) and
+[Privacy Policy](https://www.cloudflare.com/application/privacypolicy/), like the official client.
+No `warp-cli` command runs before you accept. Your answer is saved in
+`~/.config/rat-warp/terms-accepted`.
+
 ## Home
 
 The home screen has no settings. It shows the on/off switch, the status, the live download and

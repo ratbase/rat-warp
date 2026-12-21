@@ -7,6 +7,7 @@ use crate::motion::{
 use crate::setup::{self, InstallPlan};
 use crate::speedtest::{self, TRACE_KEYS};
 use crate::state::{SpeedTest, WarpState};
+use crate::terms;
 use crate::theme::*;
 use crate::warp::{self, Details};
 use gpui::{
@@ -1140,6 +1141,10 @@ fn render_about(cx: &Context<MainView>) -> AnyElement {
 }
 
 fn setup_header() -> impl IntoElement {
+    header("Set up Rat WARP", "Three quick steps to get WARP running.")
+}
+
+fn header(title: &'static str, subtitle: &'static str) -> impl IntoElement {
     let art = pixel_logo();
     div()
         .flex()
@@ -1152,14 +1157,81 @@ fn setup_header() -> impl IntoElement {
             div()
                 .text_2xl()
                 .font_weight(FontWeight::SEMIBOLD)
-                .child("Set up Rat WARP"),
+                .child(title),
         )
-        .child(
-            div()
-                .text_sm()
-                .text_color(rgb(MUTED))
-                .child("Three quick steps to get WARP running."),
-        )
+        .child(div().text_sm().text_color(rgb(MUTED)).child(subtitle))
+}
+
+/// First screen. Asks the user to accept Cloudflare's terms before any `warp-cli` call.
+pub struct TermsView {
+    start: fn(&mut App) -> Entity<WarpState>,
+    error: Option<SharedString>,
+}
+
+impl TermsView {
+    pub fn new(start: fn(&mut App) -> Entity<WarpState>) -> Self {
+        Self { start, error: None }
+    }
+
+    fn accept(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Err(e) = terms::accept() {
+            self.error = Some(format!("{e:#}").into());
+            cx.notify();
+            return;
+        }
+        let state = (self.start)(cx);
+        window.replace_root(cx, |_, cx| MainView::new(state, cx));
+    }
+}
+
+impl Render for TermsView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let open = |id: &'static str, label: &'static str, url: &'static str| {
+            button(id, Some(Icon::Globe), label, true)
+                .on_click(cx.listener(move |_, _, _, cx| cx.open_url(url)))
+        };
+        let body = stack()
+            .child(header("Welcome to Rat WARP", "Before you start"))
+            .child(
+                section("Cloudflare terms")
+                    .child(div().text_sm().text_color(rgb(MUTED)).child(
+                        "Rat WARP runs Cloudflare's WARP client for you. To use WARP, you need to accept Cloudflare's Terms of Service and Privacy Policy.",
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(open("terms-tos", "Terms of Service", terms::TERMS_URL))
+                            .child(open("terms-privacy", "Privacy Policy", terms::PRIVACY_URL)),
+                    )
+                    .child(div().text_xs().text_color(rgb(FAINT)).child(
+                        "Rat WARP is not made by Cloudflare and collects no data of its own.",
+                    )),
+            )
+            .when_some(self.error.clone(), |d, e| d.child(error_box(e)))
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap_2()
+                    .child(
+                        button("terms-quit", None, "Quit", true)
+                            .on_click(cx.listener(|_, _, _, cx| cx.quit())),
+                    )
+                    .child(
+                        primary_button("terms-accept", "Accept", true)
+                            .on_click(cx.listener(|this, _, window, cx| this.accept(window, cx))),
+                    ),
+            );
+        div()
+            .size_full()
+            .flex()
+            .bg(rgb(BG))
+            .text_color(rgb(TEXT))
+            .font_family(UI_FONT)
+            .child(scroll_page("terms", SETUP_MAX_W, body))
+    }
 }
 
 /// The logo grid as round dots. Columns reveal left to right as `t` goes from 0 to 1,
