@@ -36,37 +36,37 @@ const MODES: &[Mode] = &[
     Mode {
         id: "warp+doh",
         title: "WARP + DNS over HTTPS",
-        blurb: "Route all traffic through Cloudflare. Encrypt DNS with HTTPS.",
+        blurb: "Everything goes through Cloudflare, and website lookups are encrypted. Best for most people.",
     },
     Mode {
         id: "warp+dot",
         title: "WARP + DNS over TLS",
-        blurb: "Route all traffic through Cloudflare. Encrypt DNS with TLS.",
+        blurb: "Like WARP + DNS over HTTPS, with a different encryption for lookups. Try it if that one is blocked.",
     },
     Mode {
         id: "warp",
         title: "WARP",
-        blurb: "Route all traffic through Cloudflare. DNS goes through the tunnel.",
+        blurb: "Everything goes through Cloudflare, including website lookups.",
     },
     Mode {
         id: "tunnel_only",
         title: "Tunnel only",
-        blurb: "Route traffic through Cloudflare. Keep your own DNS.",
+        blurb: "Traffic goes through Cloudflare, but website lookups use your own DNS server.",
     },
     Mode {
         id: "doh",
         title: "DNS only (HTTPS)",
-        blurb: "No tunnel. Only encrypt DNS lookups with 1.1.1.1.",
+        blurb: "Only website lookups are protected, through 1.1.1.1. Other traffic goes out as usual.",
     },
     Mode {
         id: "dot",
         title: "DNS only (TLS)",
-        blurb: "No tunnel. Only encrypt DNS lookups over TLS.",
+        blurb: "Like DNS only (HTTPS), with a different encryption for lookups.",
     },
     Mode {
         id: "proxy",
         title: "Local proxy",
-        blurb: "SOCKS5 proxy on 127.0.0.1. Only apps you point at it use WARP.",
+        blurb: "Only apps you set to use the proxy on 127.0.0.1 go through WARP. Everything else is unchanged.",
     },
 ];
 
@@ -254,8 +254,9 @@ impl MainView {
                     .on_click(on_state(&self.state, |s, cx| s.toggle(cx)))
             })
             .when(locked, |d| {
-                d.opacity(0.5)
-                    .tooltip(tip("Your organization keeps WARP on."))
+                d.opacity(0.5).tooltip(tip(
+                    "Your organization keeps WARP on. You cannot turn it off here.",
+                ))
             })
             .child(
                 div()
@@ -459,10 +460,7 @@ impl MainView {
         } else {
             section_info(
                 "Connection mode",
-                format!(
-                    "Managed by {}. Only your admin can change it.",
-                    s.org_label()
-                ),
+                format!("Set by {}. Ask your admin to change it.", s.org_label()),
             )
         }
         .children(MODES.iter().map(|m| {
@@ -507,12 +505,9 @@ impl MainView {
             })
             .unwrap_or_default();
         let about = if d.is_consumer() {
-            "MASQUE runs over HTTP/3 and passes most firewalls. WireGuard is the older UDP protocol.".into()
+            "How WARP talks to Cloudflare. MASQUE gets through most networks. Try WireGuard if WARP is slow or will not connect.".into()
         } else {
-            format!(
-                "Managed by {}. Only your admin can change it.",
-                s.org_label()
-            )
+            format!("Set by {}. Ask your admin to change it.", s.org_label())
         };
         let tunnel = section_info("Tunnel protocol", about).child(segmented(
             "protocol",
@@ -532,24 +527,27 @@ impl MainView {
             "These bypass WARP"
         };
         let rules: Vec<_> = d.split_hosts.iter().chain(&d.split_ips).collect();
-        section_info(title, "An IP, a CIDR range like 10.0.0.0/8, or a hostname.")
-            .child(add_row(&self.split_input, "Add"))
-            .when(rules.is_empty(), |sec| sec.child(empty("No rules.")))
-            .children(rules.into_iter().map(|e| {
-                let v = e.value.clone();
-                removable_row(
-                    &e.value,
-                    &e.description,
-                    act(&self.state, move || warp::remove_split(&v)),
-                )
-            }))
-            .into_any_element()
+        section_info(
+            title,
+            "Add a website, an IP address, or a range like 10.0.0.0/8.",
+        )
+        .child(add_row(&self.split_input, "Add"))
+        .when(rules.is_empty(), |sec| sec.child(empty("No rules.")))
+        .children(rules.into_iter().map(|e| {
+            let v = e.value.clone();
+            removable_row(
+                &e.value,
+                &e.description,
+                act(&self.state, move || warp::remove_split(&v)),
+            )
+        }))
+        .into_any_element()
     }
 
     fn render_dns(&self, d: &Details) -> AnyElement {
         let families = section_info(
             "Families filter",
-            "Block malware, or malware and adult content, at the DNS level.",
+            "Blocks harmful websites, and adult websites too if you want.",
         )
         .child(segmented(
             "families",
@@ -565,7 +563,7 @@ impl MainView {
 
         let fallback = section_info(
             "Fallback domains",
-            "These resolve with your local DNS instead of Cloudflare.",
+            "Names that your local network looks up instead of Cloudflare, such as printers or office servers.",
         )
         .child(add_row(&self.fallback_input, "Add"))
         .child(
@@ -621,7 +619,7 @@ impl MainView {
         };
         let trusted = section_info(
             "Trusted networks",
-            "WARP turns itself off while you are on these networks.",
+            "WARP pauses on these networks, for example at home, and turns back on when you leave.",
         )
         .child(trust("wifi", "All Wi-Fi networks", d.trusted_wifi))
         .child(trust(
@@ -649,7 +647,7 @@ impl MainView {
         let running = matches!(s.speed, SpeedTest::Running);
         let speed = section_info(
             "Speed test",
-            "Downloads 25 MB and uploads 8 MB with speed.cloudflare.com. While WARP is on, the test measures the tunnel.",
+            "Measures your speed with Cloudflare. It uses about 33 MB of data. With WARP on, it measures your speed through WARP.",
         )
         .child(
             div()
@@ -677,16 +675,23 @@ impl MainView {
         let trace_text: String = s.trace.iter().map(|(k, v)| format!("{k}={v}\n")).collect();
         let edge = section_info(
             "What Cloudflare sees",
-            "Data from cloudflare.com/cdn-cgi/trace. If warp is on or plus, your traffic goes to Cloudflare through WARP.",
+            "What Cloudflare sees when you visit it. If warp says on or plus, WARP is working.",
         )
         .child(
             div()
                 .flex()
                 .gap_2()
-                .child(button("trace-refresh", Some(Icon::Refresh), "Refresh", true).on_click(on_state(&self.state, |s, cx| s.refresh_trace(cx))))
+                .child(
+                    button("trace-refresh", Some(Icon::Refresh), "Refresh", true)
+                        .on_click(on_state(&self.state, |s, cx| s.refresh_trace(cx))),
+                )
                 .child(self.copy_button("trace", trace_text, cx)),
         )
-        .children(TRACE_KEYS.iter().filter_map(|&k| speedtest::get(&s.trace, k).map(|v| mono_row(k, v.to_string()))));
+        .children(
+            TRACE_KEYS
+                .iter()
+                .filter_map(|&k| speedtest::get(&s.trace, k).map(|v| mono_row(k, v.to_string()))),
+        );
 
         stack().child(speed).child(edge).into_any_element()
     }
@@ -753,7 +758,7 @@ impl MainView {
             .child(
                 section_info(
                     "Registration",
-                    "This signs the device out. Then setup opens, and you can register again.",
+                    "Signs this device out of WARP. You can sign in again from the setup screen.",
                 )
                 .child(div().flex().child(delete)),
             )
@@ -838,13 +843,13 @@ impl MainView {
         let plan = setup::install_plan(setup.distro.family);
         let about = match &plan {
             InstallPlan::Root(_) => {
-                "Adds Cloudflare's package repository, installs cloudflare-warp and starts its service. Your system asks for your password once."
+                "Installs the official WARP client from Cloudflare and starts it. Your system asks for your password once."
             }
             InstallPlan::Terminal(_) => {
-                "Builds the cloudflare-warp-bin package from the AUR in a terminal, then starts its service. Type your password there when asked."
+                "Opens a terminal that installs WARP from the AUR. Type your password there when it asks."
             }
             InstallPlan::Manual => {
-                "Cloudflare has packages for Debian, Ubuntu, Fedora and RHEL. On other systems, install cloudflare-warp yourself, then come back."
+                "Rat WARP cannot install WARP on this system for you. Install cloudflare-warp yourself, then come back."
             }
         };
         let script = match &plan {
@@ -902,7 +907,7 @@ impl MainView {
         let service = step(
             2,
             "Start the WARP service",
-            "Runs systemctl enable --now warp-svc, so it also starts at boot. Your system asks for your password.",
+            "Starts the WARP background service and keeps it on after a restart. Your system asks for your password.",
             setup.service_running,
             setup.installed,
         )
@@ -913,7 +918,7 @@ impl MainView {
         let register = step(
             3,
             "Register this device",
-            "Free WARP needs no account and connects right away. To join a Zero Trust team, you sign in with your browser.",
+            "Free WARP needs no account and connects right away. For a work or school team, you sign in with your browser.",
             setup.registered,
             setup.service_running,
         )
