@@ -89,8 +89,13 @@ pub fn section_info(title: &'static str, about: impl Into<SharedString>) -> Div 
     )
 }
 
+/// Mono label in capitals behind a small square, the one pixel motif in plain text.
 pub fn caption(text: impl Into<SharedString>) -> Div {
     div()
+        .flex()
+        .items_center()
+        .gap_1p5()
+        .child(div().flex_none().size(px(4.)).bg(rgb(BORDER_HOVER)))
         .font_family(MONO_FONT)
         .text_size(px(11.))
         .font_weight(FontWeight::MEDIUM)
@@ -129,36 +134,54 @@ fn row_with(
         )
 }
 
-/// One panel split into equal columns by hairlines. Values use the mono font so digits
-/// keep their width as they change.
+/// Panel whose first row splits into equal columns by hairlines. Values use the mono font so
+/// digits keep their width as they change. More children go below the row.
 pub fn stats(items: impl IntoIterator<Item = (&'static str, String)>) -> Div {
+    let columns =
+        div()
+            .flex()
+            .children(items.into_iter().enumerate().map(|(i, (label, value))| {
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .px_3()
+                    .py_3()
+                    .when(i > 0, |d| d.border_l_1().border_color(rgb(BORDER)))
+                    .child(caption(label))
+                    .child(
+                        div()
+                            .font_family(MONO_FONT)
+                            .text_sm()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(rgb(TEXT))
+                            .text_ellipsis()
+                            .child(value),
+                    )
+            }));
     div()
         .flex()
+        .flex_col()
         .rounded_xl()
         .bg(rgb(SURFACE))
         .border_1()
         .border_color(rgb(BORDER))
-        .children(items.into_iter().enumerate().map(|(i, (label, value))| {
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .px_3()
-                .py_3()
-                .when(i > 0, |d| d.border_l_1().border_color(rgb(BORDER)))
-                .child(caption(label))
-                .child(
-                    div()
-                        .font_family(MONO_FONT)
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(rgb(TEXT))
-                        .text_ellipsis()
-                        .child(value),
-                )
-        }))
+        .child(columns)
+}
+
+/// Dot loader and a short message, for content that is still on its way.
+pub fn loading(text: impl Into<SharedString>) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .text_sm()
+        .text_color(rgb(FAINT))
+        .py_1()
+        .child(crate::motion::dot_loader(FAINT))
+        .child(text.into())
 }
 
 pub fn empty(text: impl Into<SharedString>) -> Div {
@@ -225,7 +248,8 @@ pub fn button(
         })
 }
 
-/// Filled blue call to action, one per step or screen.
+/// Filled blue call to action, one per step or screen. A disabled one counts as busy and
+/// shows the dot loader.
 pub fn primary_button(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -233,10 +257,12 @@ pub fn primary_button(
 ) -> Stateful<Div> {
     button_base(id, enabled)
         .px_4()
+        .gap_2()
         .bg(rgb(BLUE))
         .border_color(rgb(BLUE_EDGE))
         .text_color(rgb(WHITE))
         .shadow_sm()
+        .when(!enabled, |d| d.child(crate::motion::dot_loader(WHITE)))
         .child(label.into())
         .when(enabled, |d| {
             d.hover(|s| s.bg(rgb(BLUE_HOVER)))

@@ -1,12 +1,12 @@
 use crate::assets::Icon;
 use crate::input::{Submit, TextInput};
 use crate::motion::{
-    KNOB, KNOB_INSET, KNOB_TRAVEL, Phase, SWITCH_H, SWITCH_W, Tween, dot_field, enter, out_expo,
-    stagger,
+    KNOB, KNOB_INSET, KNOB_TRAVEL, Phase, SWITCH_H, SWITCH_W, Tween, dither_in, dot_field,
+    dot_graph, enter, out_expo, stagger,
 };
 use crate::setup::{self, InstallPlan};
 use crate::speedtest::{self, TRACE_KEYS};
-use crate::state::{SpeedTest, WarpState};
+use crate::state::{SpeedTest, Throughput, WarpState};
 use crate::theme::*;
 use crate::warp::{self, Details};
 use gpui::{
@@ -193,7 +193,7 @@ impl MainView {
     }
 
     pub fn window_size() -> Size<Pixels> {
-        size(px(440.), px(700.))
+        size(px(440.), px(750.))
     }
 
     fn go(&mut self, page: Option<Page>, cx: &mut Context<Self>) {
@@ -312,6 +312,19 @@ impl MainView {
             ("Up", rate(s.throughput.up)),
             ("Latency", latency),
         ])
+        .child(
+            div()
+                .px_3()
+                .pb_3()
+                .pt_1()
+                .border_t_1()
+                .border_color(rgb(BORDER))
+                .child(dot_graph(
+                    s.throughput.history.iter().copied().collect(),
+                    Throughput::HISTORY,
+                    if tunnel.is_some() { ORANGE } else { FAINT },
+                )),
+        )
         .when(tunnel.is_none(), |d| d.opacity(0.5));
 
         let get = |k| speedtest::get(&s.trace, k).map(str::to_owned);
@@ -749,7 +762,7 @@ impl MainView {
     ) -> impl IntoElement {
         let body = match (page, s.details.as_ref()) {
             (Page::Diagnostics, _) => self.render_diagnostics(s, cx),
-            (_, None) => empty("Loading…").into_any_element(),
+            (_, None) => loading("Loading…").into_any_element(),
             (Page::Mode, Some(d)) => self.render_mode(s, d),
             (Page::Split, Some(d)) => self.render_split(d),
             (Page::Dns, Some(d)) => self.render_dns(d),
@@ -788,7 +801,7 @@ impl MainView {
                             ),
                     )
                     .when_some(s.error.clone(), |d, err| d.child(error_box(err)))
-                    .child(enter(div().child(body), page.label(), 0)),
+                    .child(dither_in(body, page.label())),
             ))
     }
 
@@ -810,7 +823,7 @@ impl MainView {
     fn render_setup(&self, s: &WarpState, cx: &Context<Self>) -> impl IntoElement {
         let page = stack().child(setup_header());
         let Some(setup) = s.setup.clone() else {
-            return scroll_page("setup", SETUP_MAX_W, page.child(empty("Checking…")));
+            return scroll_page("setup", SETUP_MAX_W, page.child(loading("Checking…")));
         };
         let busy = s.busy;
         let plan = setup::install_plan(setup.distro);

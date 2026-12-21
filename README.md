@@ -25,6 +25,7 @@ service and registers the device. You need Wayland or X11 and a GPU with Vulkan 
 
 - [Features](docs/features.md): what each screen does
 - [Development](docs/development.md): build, debug flags and code layout
+- [Pixel style](docs/pixel-style.md): how the dot graphics work
 
 ## License
 
