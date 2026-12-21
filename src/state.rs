@@ -5,7 +5,6 @@ use crate::speedtest::{self, Speed, Trace};
 use crate::tray::{TrayHandle, TrayStatus};
 use crate::warp::{self, Details, Live};
 use gpui::{Context, SharedString, SystemNotification, Task};
-use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 const TICK: Duration = Duration::from_secs(1);
@@ -23,23 +22,15 @@ pub struct Throughput {
     last: Option<(Instant, u64, u64)>,
     pub down: f64,
     pub up: f64,
-    /// Recent (down, up) samples, oldest first.
-    pub history: VecDeque<(f64, f64)>,
 }
 
 impl Throughput {
-    pub const HISTORY: usize = 48;
-
     fn sample(&mut self, sent: u64, recv: u64) {
         let now = Instant::now();
         if let Some((t, s, r)) = self.last {
             let dt = now.duration_since(t).as_secs_f64().max(0.001);
             self.up = sent.saturating_sub(s) as f64 / dt;
             self.down = recv.saturating_sub(r) as f64 / dt;
-            if self.history.len() == Self::HISTORY {
-                self.history.pop_front();
-            }
-            self.history.push_back((self.down, self.up));
         }
         self.last = Some((now, sent, recv));
     }

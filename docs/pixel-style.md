@@ -14,16 +14,15 @@ rules keep that look consistent.
   error-diffusion dither fizzes in animation.
 - **Sprite frames.** Pixel animation steps at 12 frames per second (`FPS`). Controls such as the
   switch knob stay smooth at the display rate, so the contrast shows which parts are "pixel".
-- **Use it sparingly.** Dots mark live or important things: the switch field, the traffic
-  graph, loaders and page reveals. Text, panels and buttons stay plain so the dots stand out.
+- **Use it sparingly.** Dots mark live or important things: the switch field and loaders. Page changes use a plain fade, because a dither wipe over text looks clunky. Text, panels and buttons stay plain so the dots stand out.
 - **Color means state.** Orange is on, amber is busy, grey is off. Blue is only for actions.
 
 ## Where it appears
 
 | Place | Element |
 | --- | --- |
-| Home | Dot field around the switch, traffic graph, Geist Pixel status title |
-| Settings | Dither reveal when a page opens, square marks in front of captions |
+| Home | Dot field around the switch, Geist Pixel status title |
+| Settings | Square marks in front of captions |
 | Buttons and loading text | Three-dot loader |
 | Setup | Logo drawn as dots |
 

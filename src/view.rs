@@ -1,12 +1,12 @@
 use crate::assets::Icon;
 use crate::input::{Submit, TextInput};
 use crate::motion::{
-    KNOB, KNOB_INSET, KNOB_TRAVEL, Phase, SWITCH_H, SWITCH_W, Tween, dither_in, dot_field,
-    dot_graph, enter, out_expo, stagger,
+    KNOB, KNOB_INSET, KNOB_TRAVEL, Phase, SWITCH_H, SWITCH_W, Tween, dot_field, enter, out_expo,
+    slide, stagger,
 };
 use crate::setup::{self, InstallPlan};
 use crate::speedtest::{self, TRACE_KEYS};
-use crate::state::{SpeedTest, Throughput, WarpState};
+use crate::state::{SpeedTest, WarpState};
 use crate::theme::*;
 use crate::warp::{self, Details};
 use gpui::{
@@ -78,16 +78,18 @@ pub enum Page {
     Networks,
     Diagnostics,
     Account,
+    About,
 }
 
 impl Page {
-    const ALL: [Page; 6] = [
+    const ALL: [Page; 7] = [
         Page::Mode,
         Page::Split,
         Page::Dns,
         Page::Networks,
         Page::Diagnostics,
         Page::Account,
+        Page::About,
     ];
 
     fn label(self) -> &'static str {
@@ -98,6 +100,7 @@ impl Page {
             Page::Networks => "Networks",
             Page::Diagnostics => "Diagnostics",
             Page::Account => "Account",
+            Page::About => "About",
         }
     }
 
@@ -109,6 +112,7 @@ impl Page {
             Page::Networks => Icon::Wifi,
             Page::Diagnostics => Icon::Activity,
             Page::Account => Icon::User,
+            Page::About => Icon::Info,
         }
     }
 
@@ -193,7 +197,7 @@ impl MainView {
     }
 
     pub fn window_size() -> Size<Pixels> {
-        size(px(440.), px(750.))
+        size(px(440.), px(700.))
     }
 
     fn go(&mut self, page: Option<Page>, cx: &mut Context<Self>) {
@@ -312,19 +316,6 @@ impl MainView {
             ("Up", rate(s.throughput.up)),
             ("Latency", latency),
         ])
-        .child(
-            div()
-                .px_3()
-                .pb_3()
-                .pt_1()
-                .border_t_1()
-                .border_color(rgb(BORDER))
-                .child(dot_graph(
-                    s.throughput.history.iter().copied().collect(),
-                    Throughput::HISTORY,
-                    if tunnel.is_some() { ORANGE } else { FAINT },
-                )),
-        )
         .when(tunnel.is_none(), |d| d.opacity(0.5));
 
         let get = |k| speedtest::get(&s.trace, k).map(str::to_owned);
@@ -416,11 +407,21 @@ impl MainView {
                     .bg(rgb(BORDER))
                     .when(!compact, |d| d.invisible()),
             )
-            .children(Page::ALL.into_iter().map(|page| {
-                item(page.label(), page.icon(), page.label(), page == current)
-                    .on_click(cx.listener(move |this, _, _, cx| this.go(Some(page), cx)))
-            }))
+            .children(
+                Page::ALL
+                    .into_iter()
+                    .filter(|&p| p != Page::About)
+                    .map(|page| {
+                        item(page.label(), page.icon(), page.label(), page == current)
+                            .on_click(cx.listener(move |this, _, _, cx| this.go(Some(page), cx)))
+                    }),
+            )
             .child(div().flex_1())
+            .child(
+                item("about", Icon::Info, "About", current == Page::About)
+                    .mb_2()
+                    .on_click(cx.listener(|this, _, _, cx| this.go(Some(Page::About), cx))),
+            )
             .when(!compact, |d| {
                 d.children(account.map(|(plan, org)| {
                     div()
@@ -762,6 +763,7 @@ impl MainView {
     ) -> impl IntoElement {
         let body = match (page, s.details.as_ref()) {
             (Page::Diagnostics, _) => self.render_diagnostics(s, cx),
+            (Page::About, _) => render_about(cx),
             (_, None) => loading("Loading…").into_any_element(),
             (Page::Mode, Some(d)) => self.render_mode(s, d),
             (Page::Split, Some(d)) => self.render_split(d),
@@ -780,6 +782,7 @@ impl MainView {
 
         div()
             .flex_1()
+            .min_w_0()
             .h_full()
             .flex()
             .child(self.render_sidebar(page, account, compact, cx))
@@ -801,7 +804,7 @@ impl MainView {
                             ),
                     )
                     .when_some(s.error.clone(), |d, err| d.child(error_box(err)))
-                    .child(dither_in(body, page.label())),
+                    .child(enter(div().child(body), page.label(), 0)),
             ))
     }
 
@@ -931,18 +934,17 @@ impl Render for MainView {
             self.phase = phase;
             self.phase_changed = Instant::now();
         }
-        let body = if s.needs_setup() {
-            self.render_setup(s, cx).into_any_element()
+        let (view, body) = if s.needs_setup() {
+            ("setup-view", self.render_setup(s, cx).into_any_element())
         } else if let Some(page) = self.page {
-            self.render_settings(
-                s,
-                page,
-                window.viewport_size().width < px(COMPACT_BELOW),
-                cx,
+            let compact = window.viewport_size().width < px(COMPACT_BELOW);
+            (
+                "settings-view",
+                self.render_settings(s, page, compact, cx)
+                    .into_any_element(),
             )
-            .into_any_element()
         } else {
-            self.render_home(s, cx).into_any_element()
+            ("home-view", self.render_home(s, cx).into_any_element())
         };
         div()
             .size_full()
@@ -950,7 +952,11 @@ impl Render for MainView {
             .bg(rgb(BG))
             .text_color(rgb(TEXT))
             .font_family(UI_FONT)
-            .child(body)
+            .child(slide(
+                div().size_full().flex().child(body),
+                view,
+                if view == "home-view" { -32. } else { 48. },
+            ))
     }
 }
 
@@ -965,7 +971,7 @@ fn scroll_page(id: &'static str, max_w: f32, column: Div) -> impl IntoElement {
         .flex()
         .justify_center()
         .p_6()
-        .child(column.w_full().max_w(px(max_w)))
+        .child(column.w_full().min_w_0().max_w(px(max_w)))
 }
 
 /// Title, color and a plain explanation of the current state.
@@ -1011,12 +1017,88 @@ fn error_box(err: SharedString) -> impl IntoElement {
         .child(err)
 }
 
-fn setup_header() -> impl IntoElement {
-    let art = div().id("pixel-rat").with_animation(
+/// The rat logo drawn as dots that sweep in.
+fn pixel_logo() -> impl IntoElement {
+    div().id("pixel-rat").with_animation(
         "pixel-rat",
         Animation::new(Duration::from_millis(1100)),
         |el, t| el.child(pixel_rat(t)),
-    );
+    )
+}
+
+fn render_about(cx: &Context<MainView>) -> AnyElement {
+    const REPO: &str = env!("CARGO_PKG_REPOSITORY");
+    let open = |id: &'static str, icon_name: Icon, label: &'static str, url: String| {
+        button(id, Some(icon_name), label, true).on_click(cx.listener(move |_, _, _, cx| {
+            cx.open_url(&url);
+        }))
+    };
+    stack()
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap_3()
+                .py_4()
+                .child(pixel_logo())
+                .child(
+                    div()
+                        .font_family(PIXEL_FONT)
+                        .text_size(px(28.))
+                        .text_color(rgb(ORANGE))
+                        .child("Rat WARP"),
+                )
+                .child(
+                    div()
+                        .font_family(MONO_FONT)
+                        .text_xs()
+                        .text_color(rgb(FAINT))
+                        .child(concat!("v", env!("CARGO_PKG_VERSION"))),
+                ),
+        )
+        .child(
+            section("What it is").child(div().text_sm().text_color(rgb(MUTED)).child(
+                "A small desktop app for Cloudflare WARP on Linux. It runs the official \
+                         warp-cli for you, so you can turn WARP on and off, change settings and \
+                         check your connection without a terminal.",
+            )),
+        )
+        .child(
+            section("Project")
+                .child(row("License", "MIT"))
+                .child(row("Built with", "Rust and GPUI"))
+                .child(row("Fonts", "Geist"))
+                .child(row("Icons", "Lucide"))
+                .child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .child(open(
+                            "about-source",
+                            Icon::Globe,
+                            "Source code",
+                            REPO.into(),
+                        ))
+                        .child(open(
+                            "about-issues",
+                            Icon::Info,
+                            "Report a problem",
+                            format!("{REPO}/issues"),
+                        )),
+                ),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_color(rgb(FAINT))
+                .child("Rat WARP is not affiliated with Cloudflare, Inc."),
+        )
+        .into_any_element()
+}
+
+fn setup_header() -> impl IntoElement {
+    let art = pixel_logo();
     div()
         .flex()
         .flex_col()

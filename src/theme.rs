@@ -134,8 +134,8 @@ fn row_with(
         )
 }
 
-/// Panel whose first row splits into equal columns by hairlines. Values use the mono font so
-/// digits keep their width as they change. More children go below the row.
+/// Panel split into equal columns by hairlines. Values use the mono font so digits keep their
+/// width as they change.
 pub fn stats(items: impl IntoIterator<Item = (&'static str, String)>) -> Div {
     let columns =
         div()

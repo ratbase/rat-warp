@@ -24,6 +24,7 @@ dimmed. Rat WARP hides the other settings that your organization controls.
 | Networks | See the active interface and set the trusted networks, where WARP turns off. |
 | Diagnostics | Run a speed test against `speed.cloudflare.com` and copy the result. See what Cloudflare's trace reports for this device. |
 | Account | See the plan and organization. Copy the device ID and public key. |
+| About | A short intro, the version, and links to the source code and issues. |
 
 ## Tray and notifications
 
