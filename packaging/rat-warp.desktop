@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=rat-warp
+Name=Rat WARP
 GenericName=Cloudflare WARP client
 Comment=Control Cloudflare WARP: connect, switch modes, see live tunnel stats
 Exec=rat-warp

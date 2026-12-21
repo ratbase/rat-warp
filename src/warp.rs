@@ -337,36 +337,6 @@ pub fn remove_trusted_ssid(ssid: &str) -> Result<()> {
     run(&["trusted", "ssid", "remove", ssid])
 }
 
-/// Runs `debug speed-test` and flattens the numeric and text results.
-pub fn speed_test() -> Result<Vec<(String, String)>> {
-    let v = json(&["debug", "speed-test"])?;
-    let mut out = Vec::new();
-    flatten("", &v, &mut out);
-    if out.is_empty() {
-        bail!("speed test returned no results");
-    }
-    Ok(out)
-}
-
-fn flatten(prefix: &str, v: &Value, out: &mut Vec<(String, String)>) {
-    match v {
-        Value::Object(map) => {
-            for (k, v) in map {
-                let key = if prefix.is_empty() {
-                    k.clone()
-                } else {
-                    format!("{prefix} {k}")
-                };
-                flatten(&key, v, out);
-            }
-        }
-        Value::Number(n) => out.push((prefix.replace('_', " "), n.to_string())),
-        Value::String(s) => out.push((prefix.replace('_', " "), s.clone())),
-        Value::Bool(b) => out.push((prefix.replace('_', " "), b.to_string())),
-        Value::Array(_) | Value::Null => {}
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -34,7 +34,7 @@ impl ksni::Tray for RatTray {
     }
 
     fn title(&self) -> String {
-        format!("WARP: {}", self.status.label)
+        format!("Rat WARP · {}", self.status.label)
     }
 
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
@@ -43,7 +43,7 @@ impl ksni::Tray for RatTray {
 
     fn tool_tip(&self) -> ksni::ToolTip {
         ksni::ToolTip {
-            title: format!("WARP: {}", self.status.label),
+            title: format!("Rat WARP · {}", self.status.label),
             ..Default::default()
         }
     }
@@ -60,7 +60,7 @@ impl ksni::Tray for RatTray {
         };
         vec![
             StandardItem {
-                label: format!("WARP: {}", self.status.label),
+                label: format!("Rat WARP · {}", self.status.label),
                 enabled: false,
                 ..Default::default()
             }
@@ -72,7 +72,7 @@ impl ksni::Tray for RatTray {
             }
             .into(),
             StandardItem {
-                label: "Open rat-warp".into(),
+                label: "Open Rat WARP".into(),
                 activate: Box::new(|t: &mut Self| t.send(TrayCommand::Open)),
                 ..Default::default()
             }

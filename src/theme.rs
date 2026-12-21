@@ -3,8 +3,8 @@
 use std::sync::OnceLock;
 
 use gpui::{
-    App, ClickEvent, Div, ElementId, Hsla, Rgba, SharedString, Stateful, Window, div, prelude::*,
-    px, rgb,
+    AnyView, App, ClickEvent, Context, Div, ElementId, Hsla, Render, Rgba, SharedString, Stateful,
+    Window, div, prelude::*, px, rgb,
 };
 
 // Dark values of Cloudflare's Kumo design tokens (github.com/cloudflare/kumo),
@@ -395,6 +395,73 @@ pub fn chip(
             format!("rm-{value}").into(),
             Box::new(on_remove),
         ))
+}
+
+struct Tip(SharedString);
+
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .max_w(px(280.))
+            .px_3()
+            .py_2()
+            .rounded_lg()
+            .bg(rgb(SURFACE_PRESS))
+            .border_1()
+            .border_color(rgb(BORDER))
+            .shadow_md()
+            .font_family(ui_font())
+            .text_xs()
+            .text_color(rgb(TEXT))
+            .child(self.0.clone())
+    }
+}
+
+/// Tooltip builder for `.tooltip(...)`.
+pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let text = text.into();
+    move |_, cx| cx.new(|_| Tip(text.clone())).into()
+}
+
+/// Small "i" badge that explains something on hover.
+pub fn info(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful<Div> {
+    div()
+        .id(id)
+        .size(px(16.))
+        .flex_none()
+        .rounded_full()
+        .border_1()
+        .border_color(rgb(FAINT))
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(10.))
+        .text_color(rgb(MUTED))
+        .cursor_default()
+        .hover(|s| s.border_color(rgb(MUTED)).text_color(rgb(TEXT)))
+        .tooltip(tip(text))
+        .child("i")
+}
+
+/// Section whose caption carries an info tooltip instead of an inline subtitle.
+pub fn section_info(title: &'static str, about: &'static str) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .p_4()
+        .rounded_xl()
+        .bg(rgb(SURFACE))
+        .border_1()
+        .border_color(rgb(BORDER))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(caption(title))
+                .child(info(SharedString::from(format!("info-{title}")), about)),
+        )
 }
 
 #[cfg(test)]

@@ -11,7 +11,6 @@ from PIL import Image, ImageDraw, ImageFont
 # logo.txt legend: '#' body, 'o' ear rim, '=' '-' warp streaks, '~' tail, '.' empty.
 GRID = (Path(__file__).parent / "logo.txt").read_text()
 
-BG = (14, 16, 20)
 ORANGE = (246, 130, 31)
 AMBER = (255, 184, 77)
 EMBER = (140, 70, 20)
@@ -40,7 +39,7 @@ def font(size):
 
 
 def render(size, glyphs):
-    """Draw the grid centered on a rounded dark tile.
+    """Draw the grid centered on a transparent square.
 
     glyphs=True draws characters (logo, large icons); False draws solid
     blocks, which stay crisp at 16-48 px.
@@ -49,11 +48,10 @@ def render(size, glyphs):
     s = size * scale
     img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle((0, 0, s - 1, s - 1), radius=int(s * 0.22), fill=BG)
 
     grid = rows()
     cols = max(len(r) for r in grid)
-    pad = s * 0.08
+    pad = s * 0.03
     cell_w = (s - 2 * pad) / cols
     cell_h = cell_w * (1.55 if glyphs else 1.0)
     top = (s - cell_h * len(grid)) / 2
@@ -63,7 +61,9 @@ def render(size, glyphs):
         for x, ch in enumerate(line):
             if ch == ".":
                 continue
-            color = BG if (y, x) == EYE else COLOR[ch]
+            if (y, x) == EYE:
+                continue
+            color = COLOR[ch]
             x0, y0 = pad + x * cell_w, top + y * cell_h
             if glyphs:
                 bbox = d.textbbox((0, 0), GLYPH[ch], font=f)

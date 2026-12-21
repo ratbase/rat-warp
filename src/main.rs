@@ -1,6 +1,7 @@
 mod icon;
 mod input;
 mod setup;
+mod speedtest;
 mod state;
 mod theme;
 mod tray;
@@ -24,16 +25,16 @@ fn open_window(state: &Entity<WarpState>, cx: &mut App) {
         return;
     }
     let state = state.clone();
-    let bounds = Bounds::centered(None, size(px(420.), px(720.)), cx);
+    let bounds = Bounds::centered(None, size(px(780.), px(580.)), cx);
     cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitlebarOptions {
-                title: Some("rat-warp".into()),
+                title: Some("Rat WARP".into()),
                 ..Default::default()
             }),
             app_id: Some(env!("CARGO_PKG_NAME").into()),
-            window_min_size: Some(size(px(380.), px(560.))),
+            window_min_size: Some(size(px(640.), px(480.))),
             icon: Some(icon::window_icon()),
             ..Default::default()
         },
@@ -51,6 +52,7 @@ fn main() {
         let has_tray = tray.is_some();
         let (handle, commands) = tray.unzip();
         let state = cx.new(|cx| WarpState::new(handle, cx));
+        state.update(cx, |s, cx| s.check_warp_dex(cx));
 
         if let Some(commands) = commands {
             let state = state.clone();
