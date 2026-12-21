@@ -204,12 +204,9 @@ fn details() -> Details {
             gateway: str_at(i, "/gateway"),
         });
 
-    let families = s.as_object().and_then(|m| {
-        m.iter()
-            .find(|(k, _)| k.contains("famil"))
-            .and_then(|(_, v)| v.as_str())
-            .map(str::to_lowercase)
-    });
+    let families = cli(&["settings", "list"])
+        .ok()
+        .map(|text| families_from(&text).to_string());
 
     Details {
         mode: str_at(s, "/operation_mode"),
@@ -237,6 +234,22 @@ fn details() -> Details {
         trusted_wifi: bool_at(s, "/disable_for_wifi"),
         trusted_ethernet: bool_at(s, "/disable_for_ethernet"),
         trusted_ssids: entries(Some(&ssids)).into_iter().map(|e| e.value).collect(),
+    }
+}
+
+/// The JSON settings leave out the families filter, so read it from the resolver in the
+/// plain `settings list` output.
+fn families_from(settings: &str) -> &'static str {
+    let resolver = settings
+        .lines()
+        .find_map(|l| l.split_once("Resolve via:").map(|(_, r)| r))
+        .unwrap_or_default();
+    if resolver.contains("family.cloudflare-dns.com") {
+        "full"
+    } else if resolver.contains("security.cloudflare-dns.com") {
+        "malware"
+    } else {
+        "off"
     }
 }
 
@@ -329,6 +342,24 @@ pub fn remove_trusted_ssid(ssid: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_families_from_resolver() {
+        let line = |r: &str| format!("(default)\tMode: Warp\n(user set)\tResolve via: {r}\n");
+        assert_eq!(
+            families_from(&line("cloudflare-dns.com @ [162.159.36.1]")),
+            "off"
+        );
+        assert_eq!(
+            families_from(&line("security.cloudflare-dns.com @ [1.1.1.2]")),
+            "malware"
+        );
+        assert_eq!(
+            families_from(&line("family.cloudflare-dns.com @ [1.1.1.3]")),
+            "full"
+        );
+        assert_eq!(families_from(""), "off");
+    }
 
     #[test]
     fn classifies_split_rules() {

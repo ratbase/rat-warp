@@ -548,14 +548,14 @@ impl MainView {
     fn render_dns(&self, d: &Details) -> AnyElement {
         let families = section_info(
             "Families filter",
-            "Blocks harmful websites, and adult websites too if you want.",
+            "Malware blocks harmful websites. Strict also blocks adult websites. WARP reconnects for a moment when you change it.",
         )
         .child(segmented(
             "families",
             &[
                 ("off", "Off"),
                 ("malware", "Malware"),
-                ("full", "Malware + adult"),
+                ("full", "Strict"),
             ],
             d.families.as_deref().unwrap_or_default(),
             true,
