@@ -6,10 +6,9 @@ use crate::theme::*;
 use crate::warp::{self, Details};
 use gpui::{
     Animation, AnimationExt, AnyElement, App, ClickEvent, ClipboardItem, Context, Div, ElementId,
-    Entity, Image, ImageFormat, SharedString, Stateful, Subscription, Window, div, ease_out_quint,
-    img, prelude::*, px, rgb,
+    Entity, Pixels, SharedString, Size, Stateful, Subscription, Window, div, ease_out_quint,
+    prelude::*, px, rgb, size,
 };
-use std::sync::Arc;
 use std::time::Duration;
 
 const SIDEBAR_W: f32 = 200.;
@@ -18,7 +17,6 @@ const HOME_MAX_W: f32 = 460.;
 const SETUP_MAX_W: f32 = 480.;
 
 const LOGO_TXT: &str = include_str!("../assets/logo.txt");
-const LOGO_PNG: &[u8] = include_bytes!("../assets/icons/rat-warp-64.png");
 
 struct Mode {
     id: &'static str,
@@ -128,7 +126,6 @@ pub struct MainView {
     copied: Option<&'static str>,
     show_install_script: bool,
     confirm_delete: bool,
-    logo: Arc<Image>,
     split_input: Entity<TextInput>,
     fallback_input: Entity<TextInput>,
     ssid_input: Entity<TextInput>,
@@ -157,11 +154,10 @@ impl MainView {
 
         Self {
             state,
-            page: Page::from_env(),
+            page: Self::initial_page(),
             copied: None,
             show_install_script: false,
             confirm_delete: false,
-            logo: Arc::new(Image::from_bytes(ImageFormat::Png, LOGO_PNG.to_vec())),
             split_input,
             fallback_input,
             ssid_input,
@@ -170,7 +166,22 @@ impl MainView {
         }
     }
 
-    fn go(&mut self, page: Option<Page>, cx: &mut Context<Self>) {
+    /// Window size that fits the home screen or a settings page.
+    pub fn size_for(page: Option<Page>) -> Size<Pixels> {
+        match page {
+            None => size(px(420.), px(600.)),
+            Some(_) => size(px(760.), px(600.)),
+        }
+    }
+
+    pub fn initial_page() -> Option<Page> {
+        Page::from_env()
+    }
+
+    fn go(&mut self, page: Option<Page>, window: &mut Window, cx: &mut Context<Self>) {
+        if page.is_some() != self.page.is_some() {
+            window.resize(Self::size_for(page));
+        }
         self.page = page;
         self.confirm_delete = false;
         cx.notify();
@@ -256,25 +267,10 @@ impl MainView {
 
         let top = div()
             .flex()
-            .items_center()
-            .justify_between()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(img(self.logo.clone()).size(px(28.)))
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child("Rat WARP"),
-                    ),
-            )
-            .child(
-                button("open-settings", "Settings", true)
-                    .on_click(cx.listener(|this, _, _, cx| this.go(Some(Page::Mode), cx))),
-            );
+            .justify_end()
+            .child(button("open-settings", "Settings", true).on_click(
+                cx.listener(|this, _, window, cx| this.go(Some(Page::Mode), window, cx)),
+            ));
 
         let hero = div()
             .flex()
@@ -339,8 +335,9 @@ impl MainView {
             "home",
             HOME_MAX_W,
             stack()
+                .when(tunnel.is_none(), |d| d.h_full())
                 .child(top)
-                .child(hero)
+                .child(hero.when(tunnel.is_none(), |d| d.flex_1().justify_center().pb_16()))
                 .when_some(s.error.clone(), |d, err| d.child(error_box(err)))
                 .children(tunnel),
         )
@@ -386,11 +383,12 @@ impl MainView {
             .child(
                 item("back", "‹  Back", false)
                     .mb_3()
-                    .on_click(cx.listener(|this, _, _, cx| this.go(None, cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.go(None, window, cx))),
             )
             .children(Page::ALL.into_iter().map(|page| {
-                item(page.label(), page.label(), page == current)
-                    .on_click(cx.listener(move |this, _, _, cx| this.go(Some(page), cx)))
+                item(page.label(), page.label(), page == current).on_click(
+                    cx.listener(move |this, _, window, cx| this.go(Some(page), window, cx)),
+                )
             }))
             .child(div().flex_1())
             .children(account.map(|a| {
@@ -594,7 +592,7 @@ impl MainView {
         let running = matches!(s.speed, SpeedTest::Running);
         let speed = section_info(
             "Speed test",
-            "Downloads 25 MB and uploads 8 MB from speed.cloudflare.com. While WARP is on, this measures the tunnel.",
+            "Downloads 25 MB and uploads 8 MB with speed.cloudflare.com. While WARP is on, the test measures the tunnel.",
         )
         .child(
             div()
@@ -628,7 +626,7 @@ impl MainView {
         let trace_text: String = s.trace.iter().map(|(k, v)| format!("{k}={v}\n")).collect();
         let edge = section_info(
             "What Cloudflare sees",
-            "From cloudflare.com/cdn-cgi/trace. warp=on or plus means traffic reaches Cloudflare through WARP.",
+            "Data from cloudflare.com/cdn-cgi/trace. If warp is on or plus, your traffic goes to Cloudflare through WARP.",
         )
         .child(
             div()
@@ -703,7 +701,7 @@ impl MainView {
             .child(
                 section_info(
                     "Registration",
-                    "Deleting signs this device out. Setup opens so you can register again.",
+                    "This signs the device out. Then setup opens, and you can register again.",
                 )
                 .child(div().flex().child(delete)),
             )
@@ -776,7 +774,7 @@ impl MainView {
                 "Adds Cloudflare's package repository and installs cloudflare-warp. Your system asks for your password."
             }
             InstallPlan::Terminal(_) => {
-                "The AUR package builds as your user, so this opens a terminal. Follow the prompts there, then come back."
+                "The AUR package builds as your user, so this opens a terminal. Follow the prompts there. Then come back."
             }
             InstallPlan::Manual => {
                 "Install cloudflare-warp for your distribution from pkg.cloudflareclient.com, then come back."
@@ -834,7 +832,7 @@ impl MainView {
         let register = step(
             3,
             "Register this device",
-            "Free WARP needs no account. Joining a Zero Trust team opens your browser to sign in.",
+            "Free WARP needs no account. To join a Zero Trust team, you sign in with your browser.",
             setup.registered,
             setup.service_running,
         )
@@ -893,7 +891,7 @@ fn scroll_page(id: &'static str, max_w: f32, column: Div) -> impl IntoElement {
         .child(column.w_full().max_w(px(max_w)))
 }
 
-/// Title, color and a plain-language explanation of the current state.
+/// Title, color and a plain explanation of the current state.
 fn status_line(s: &WarpState) -> (&'static str, u32, String) {
     match (&s.live, s.pending_on) {
         (None, _) if s.error.is_some() => {
@@ -969,11 +967,11 @@ fn setup_header() -> impl IntoElement {
             div()
                 .text_sm()
                 .text_color(rgb(MUTED))
-                .child("Three steps to get Cloudflare's client running."),
+                .child("Three steps install and start Cloudflare's client."),
         )
 }
 
-/// One numbered setup step. Steps after an unfinished one are dimmed.
+/// One numbered setup step. A step after an incomplete step is dimmed.
 fn step(n: u8, title: &'static str, about: &'static str, done: bool, reachable: bool) -> Div {
     let accent = if reachable { ORANGE } else { FAINT };
     let badge = div()

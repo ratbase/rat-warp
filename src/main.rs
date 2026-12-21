@@ -25,7 +25,7 @@ fn open_window(state: &Entity<WarpState>, cx: &mut App) {
         return;
     }
     let state = state.clone();
-    let bounds = Bounds::centered(None, size(px(720.), px(620.)), cx);
+    let bounds = Bounds::centered(None, MainView::size_for(MainView::initial_page()), cx);
     cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
@@ -34,7 +34,7 @@ fn open_window(state: &Entity<WarpState>, cx: &mut App) {
                 ..Default::default()
             }),
             app_id: Some(env!("CARGO_PKG_NAME").into()),
-            window_min_size: Some(size(px(460.), px(480.))),
+            window_min_size: Some(size(px(380.), px(440.))),
             icon: Some(icon::window_icon()),
             ..Default::default()
         },

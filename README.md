@@ -1,58 +1,50 @@
 # Rat WARP
 
-<img src="assets/logo.png" width="128" alt="rat-warp logo: an ASCII rat dashing through warp streaks">
+<img src="assets/logo.png" width="128" alt="Rat WARP logo: a rat that runs through warp lines">
 
-```text
-             oo     
-            o##o    
-====     ########   
-       ###########  
-===  #########o#### 
-    ################
---  ##############  
-   ############     
-  ~~ ##     ##      
-~~                  
-```
+Rat WARP is a desktop app for [Cloudflare WARP](https://one.one.one.one/) on Linux. It uses
+[GPUI](https://www.gpui.rs/), the UI framework of the Zed editor, and draws with the GPU.
 
-A native desktop client for [Cloudflare WARP](https://one.one.one.one/) on Linux, built with
-[GPUI](https://www.gpui.rs/) (the GPU-accelerated UI framework behind the Zed editor).
+Cloudflare's Linux client has a small tray icon (`warp-taskbar`) and a command line tool
+(`warp-cli`). Rat WARP adds a full window to the official client. It does not replace or include
+Cloudflare software. Each action runs through `warp-cli`.
 
-Cloudflare's own Linux client includes a small tray icon (`warp-taskbar`) and the `warp-cli`
-command line tool. Rat WARP (`rat-warp`) adds a full window on top of the official client. It does not replace
-or bundle any Cloudflare software. Every action runs through `warp-cli`.
-
-<img src="docs/home.png" width="420" alt="Home screen"> <img src="docs/settings.png" width="420" alt="Settings, DNS page">
+<img src="docs/home.png" width="320" alt="Home screen"> <img src="docs/settings.png" width="520" alt="Settings, DNS page">
 
 ## Features
 
-The home screen shows no settings: an on/off switch, plain-language status, live download and
-upload speed, latency to the Cloudflare edge, and where you exit (mode, data center, exit IP and
-whether Cloudflare sees the traffic as WARP or WARP+). Status changes show up immediately because
-rat-warp listens to `warp-cli -l status`.
+The home screen has no settings. It shows:
 
-**Settings** opens one page per topic. Explanations live in tooltips: hover a mode, or the **i**
-next to a heading. Settings that your Zero Trust organization controls are hidden.
+- an on/off switch and the status in plain words
+- the live download and upload speed
+- the latency to the Cloudflare edge
+- the mode, the data center, the exit IP, and if Cloudflare sees your traffic as WARP or WARP+
 
-- **Mode:** all seven operating modes and the tunnel protocol (MASQUE or WireGuard).
-- **Split tunnel:** add and remove rules (IP, CIDR or hostname).
-- **DNS:** query counts, the Families filter and fallback domains.
-- **Networks:** the active interface, Wi-Fi SSID, local IP and gateway, and trusted networks where
-  WARP turns itself off.
-- **Diagnostics:** a speed test against `speed.cloudflare.com` (latency, download, upload) with a
-  **Copy** button for the results, and what `cloudflare.com/cdn-cgi/trace` reports for this device.
-- **Account:** plan, organization, managed and always-on flags, and the device ID and public key.
-  Click either value to copy it.
-- **Tray icon:** shows whether WARP is connected, with Connect/Disconnect, Open and Quit.
-  Closing the window keeps rat-warp running in the tray.
-- **Notifications:** a desktop notification when WARP drops or reconnects on its own.
+The app listens to `warp-cli -l status`, so a status change shows immediately.
+
+The **Settings** button opens one page for each topic. To read an explanation, hover over a mode
+or over the **i** next to a heading. Rat WARP hides the settings that your Zero Trust organization
+controls.
+
+| Page | What you can do |
+| --- | --- |
+| Mode | Pick one of the seven modes and the tunnel protocol (MASQUE or WireGuard). |
+| Split tunnel | Add and remove rules: an IP, a CIDR range or a hostname. |
+| DNS | See the query count, set the Families filter and edit the fallback domains. |
+| Networks | See the active interface, Wi-Fi SSID, local IP and gateway. Set the trusted networks, where WARP turns off. |
+| Diagnostics | Run a speed test against `speed.cloudflare.com` and copy the result. See what `cloudflare.com/cdn-cgi/trace` reports for this device. |
+| Account | See the plan, organization, managed and always-on flags. Copy the device ID and public key. |
+
+The tray icon shows if WARP is connected. Its menu has Connect or Disconnect, Open and Quit. When
+you close the window, Rat WARP stays in the tray. If WARP disconnects or reconnects without your
+action, you get a desktop notification.
 
 ### Why not `warp-cli debug speed-test`?
 
-Cloudflare's speed test runs through `warp-dex`, which links against `libpcap.so.0.8`. Arch-based
-distributions ship that library as `libpcap.so.1`, so the command always fails with "Speed test
-failed for all interfaces". Rat WARP runs its own test instead. To make Cloudflare's tool work too, link
-the library under the name it expects:
+Cloudflare's speed test uses `warp-dex`, and `warp-dex` needs `libpcap.so.0.8`. Arch-based
+distributions name that library `libpcap.so.1`. Thus the command always fails with "Speed test
+failed for all interfaces". Rat WARP runs its own test. To make Cloudflare's tool work too, link
+the library to the name that it expects:
 
 ```sh
 sudo ln -sf /usr/lib/libpcap.so.1 /usr/lib/libpcap.so.0.8
@@ -60,19 +52,19 @@ sudo ln -sf /usr/lib/libpcap.so.1 /usr/lib/libpcap.so.0.8
 
 ## Requirements
 
-rat-warp controls Cloudflare's official client (`warp-cli` and the `warp-svc` daemon). If it is
-missing, rat-warp opens a setup screen with three steps:
+Rat WARP controls Cloudflare's official client (`warp-cli` and the `warp-svc` daemon). If the
+client is not installed, Rat WARP opens a setup screen with three steps:
 
-1. **Install the client.** On Debian, Ubuntu, Fedora and RHEL, rat-warp adds Cloudflare's package
-   repository and installs `cloudflare-warp`. Click **Show commands** to see exactly what runs.
-   On Arch-based systems it opens a terminal running `paru` or `yay`, because AUR packages must
-   not be built as root.
+1. **Install the client.** On Debian, Ubuntu, Fedora and RHEL, Rat WARP adds Cloudflare's package
+   repository and installs `cloudflare-warp`. To see the commands, click **Show commands**. On
+   Arch-based systems, Rat WARP opens a terminal that runs `paru` or `yay`. AUR packages must not
+   build as root.
 2. **Start the service** with `systemctl enable --now warp-svc`.
-3. **Register the device**, either for free WARP or by joining a Zero Trust team (your browser
-   opens to sign in).
+3. **Register the device** for free WARP, or join a Zero Trust team. To join a team, you sign in
+   with your browser.
 
-Steps that need root run through `pkexec`, so your desktop shows its normal password dialog.
-rat-warp itself never runs as root. You also need Wayland or X11, and a GPU that supports Vulkan.
+The steps that need root run through `pkexec`, so your desktop shows its usual password dialog.
+Rat WARP itself never runs as root. You also need Wayland or X11, and a GPU with Vulkan support.
 
 ## Install
 
@@ -84,11 +76,11 @@ tar xf rat-warp-*-x86_64-linux.tar.gz
 ./install.sh            # installs to ~/.local (binary, icons, menu entry)
 ```
 
-To start rat-warp in the tray when you log in, run `./install.sh --autostart`.
+To start Rat WARP in the tray when you log in, run `./install.sh --autostart`.
 
 ## Build from source
 
-GPUI 0.3 uses a standard library feature that is not yet in stable Rust, so this repository
+GPUI 0.3 uses a standard library feature that stable Rust does not have yet. Thus this repository
 pins a nightly toolchain in `rust-toolchain.toml`. With `rustup` installed, run:
 
 ```sh
@@ -96,7 +88,7 @@ cargo build --release
 ./target/release/rat-warp
 ```
 
-On Debian or Ubuntu you also need the GPUI system libraries:
+On Debian or Ubuntu, you also need the GPUI system libraries:
 
 ```sh
 sudo apt install libxkbcommon-dev libwayland-dev libvulkan-dev libfontconfig-dev libxcb1-dev
@@ -106,24 +98,24 @@ sudo apt install libxkbcommon-dev libwayland-dev libvulkan-dev libfontconfig-dev
 
 - `RAT_WARP_PAGE=dns cargo run` opens a settings page (`mode`, `split-tunnel`, `dns`, `networks`,
   `diagnostics`, `account`).
-- `rat-warp --hidden` starts in the tray without opening the window.
-- `RAT_WARP_PREVIEW_SETUP=1 cargo run` shows the setup screen even when everything is installed.
+- `rat-warp --hidden` starts in the tray and does not open the window.
+- `RAT_WARP_PREVIEW_SETUP=1 cargo run` shows the setup screen, also when the client is installed.
 - `cargo test` runs the unit tests.
-- `python3 assets/logo.py` regenerates the logo and icons from the ASCII grid.
+- `python3 assets/logo.py` makes the logo and icons again from the ASCII grid.
 
 | File | Purpose |
 | --- | --- |
-| `src/warp.rs` | Runs `warp-cli` and parses its JSON output |
+| `src/warp.rs` | Runs `warp-cli` and reads its JSON output |
 | `src/state.rs` | Shared state, polling, live updates, notifications |
 | `src/view.rs` | The window: home screen, settings pages and setup screen |
 | `src/speedtest.rs` | Speed test and trace against Cloudflare's public endpoints |
-| `src/theme.rs` | Kumo color tokens, fonts and the component kit |
+| `src/theme.rs` | Kumo color tokens, fonts and the UI components |
 | `src/input.rs` | Single-line text field |
 | `src/setup.rs` | Install, service and registration steps |
 | `src/tray.rs` | Tray icon and menu |
-| `src/icon.rs` | Embedded logo pixels |
+| `src/icon.rs` | Logo pixels for the window and tray icons |
 
 ## License
 
-MIT. rat-warp is not affiliated with or endorsed by Cloudflare, Inc. "Cloudflare" and "WARP" are
-trademarks of Cloudflare, Inc.
+MIT. Rat WARP is not affiliated with Cloudflare, Inc., and Cloudflare does not endorse it.
+"Cloudflare" and "WARP" are trademarks of Cloudflare, Inc.

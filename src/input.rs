@@ -1,5 +1,5 @@
 //! Single-line text field: typing, backspace, paste, Enter to submit, Escape to clear.
-//! No selection or IME, which is enough for IPs, hostnames and SSIDs.
+//! It has no selection and no IME. That is enough for IPs, hostnames and SSIDs.
 
 use crate::theme::*;
 use gpui::{

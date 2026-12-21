@@ -2,7 +2,7 @@
 Type=Application
 Name=Rat WARP
 GenericName=Cloudflare WARP client
-Comment=Control Cloudflare WARP: connect, switch modes, see live tunnel stats
+Comment=Turn Cloudflare WARP on or off, change its mode and see live traffic
 Exec=rat-warp
 Icon=rat-warp
 Terminal=false

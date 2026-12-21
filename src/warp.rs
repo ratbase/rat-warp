@@ -1,5 +1,5 @@
-//! Wrapper around the official `warp-cli`. Parsing is lenient: missing fields
-//! become `None` or defaults, so other client versions degrade instead of failing.
+//! Runs the official `warp-cli` and reads its JSON output. The parser is lenient. A missing
+//! field becomes `None` or a default, so other client versions show less data but still work.
 
 use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
@@ -118,7 +118,7 @@ pub fn json(args: &[&str]) -> Result<Value> {
     let text = cli(&full)?;
     let value: Value = serde_json::from_str(&text)
         .with_context(|| format!("unexpected warp-cli output: {text}"))?;
-    // Some failures exit 0 and report {"code": ..., "error": ...}.
+    // Some failures exit with code 0 and report {"code": ..., "error": ...}.
     if let Some(err) = value.get("error").and_then(Value::as_str) {
         bail!("{err}");
     }
@@ -246,7 +246,7 @@ pub fn poll(with_details: bool) -> Result<Poll> {
     Ok(Poll { live, details })
 }
 
-/// Blocks forever, calling `on_event` whenever warp-svc reports a status change.
+/// Blocks forever. Calls `on_event` each time warp-svc reports a status change.
 pub fn listen(on_event: impl Fn()) {
     loop {
         let child = Command::new("warp-cli")

@@ -1,5 +1,5 @@
-//! Speed test and connection trace against Cloudflare's public endpoints, using `curl`.
-//! Traffic follows the system route, so while WARP is on this measures the tunnel.
+//! Speed test and connection trace with `curl` against Cloudflare's public endpoints.
+//! The traffic follows the system route, so while WARP is on, the test measures the tunnel.
 
 use anyhow::{Context as _, Result, bail};
 use std::io::Write as _;
@@ -12,7 +12,7 @@ const LATENCY_SAMPLES: usize = 7;
 const DOWNLOAD_BYTES: usize = 25_000_000;
 const UPLOAD_BYTES: usize = 8_000_000;
 
-/// Trace fields worth showing. The rest is noise for a person.
+/// Trace fields that the app shows. The other fields do not help a person.
 pub const TRACE_KEYS: [&str; 7] = ["warp", "colo", "loc", "ip", "gateway", "http", "tls"];
 
 /// What Cloudflare's edge sees, as `key=value` pairs.

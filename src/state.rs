@@ -1,4 +1,4 @@
-//! App-wide WARP state. Outlives the window so the tray keeps working when it is closed.
+//! WARP state for the whole app. It outlives the window, so the tray works when the window is closed.
 
 use crate::setup::{self, Setup};
 use crate::speedtest::{self, Speed, Trace};
@@ -12,7 +12,7 @@ const DETAILS_EVERY: u32 = 10;
 const IDLE_POLL_EVERY: u32 = 5;
 const SETUP_RECHECK_PENDING: Duration = Duration::from_secs(3);
 const SETUP_RECHECK_DONE: Duration = Duration::from_secs(30);
-/// Status changes this soon after a user action are expected, not worth a notification.
+/// A status change this soon after a user action is expected and gets no notification.
 const QUIET_AFTER_ACTION: Duration = Duration::from_secs(20);
 
 #[derive(Default)]
@@ -47,7 +47,7 @@ pub struct WarpState {
     pub live: Option<Live>,
     pub details: Option<Details>,
     pub throughput: Throughput,
-    /// Target state while connect/disconnect runs, so the UI answers instantly.
+    /// Target state while connect or disconnect runs, so the UI answers immediately.
     pub pending_on: Option<bool>,
     pub busy: bool,
     pub error: Option<SharedString>,
@@ -167,7 +167,7 @@ impl WarpState {
             .unwrap_or_else(|| self.live.as_ref().is_some_and(Live::wants_on))
     }
 
-    /// Setup is known to be complete, so warp-cli calls can succeed.
+    /// True when setup is complete, so warp-cli calls can succeed.
     pub fn is_ready(&self) -> bool {
         self.setup.as_ref().is_some_and(Setup::complete)
     }
@@ -356,7 +356,7 @@ fn err_text(err: anyhow::Error) -> SharedString {
     format!("{err:#}").into()
 }
 
-/// `RAT_WARP_PREVIEW_SETUP=1` pretends nothing is installed, to preview the setup screen.
+/// With `RAT_WARP_PREVIEW_SETUP=1`, the app acts as if nothing is installed and shows setup.
 fn detect_setup() -> Setup {
     let mut setup = setup::detect();
     if std::env::var_os("RAT_WARP_PREVIEW_SETUP").is_some() {

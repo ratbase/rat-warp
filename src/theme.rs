@@ -1,4 +1,4 @@
-//! Colors, fonts and the small component kit shared by every screen.
+//! Colors, fonts and the small UI components that all screens use.
 
 use std::sync::OnceLock;
 
@@ -8,12 +8,12 @@ use gpui::{
 };
 
 // Dark values of Cloudflare's Kumo design tokens (github.com/cloudflare/kumo),
-// so rat-warp looks like the rest of Cloudflare's products.
+// so Rat WARP looks like the other Cloudflare products.
 pub const ORANGE: u32 = 0xf6821f; // text-kumo-brand: connected state and logo
 pub const BLUE: u32 = 0x056dff; // kumo-brand: primary actions
 pub const AMBER: u32 = 0xff8904; // text-kumo-warning: transitions
 pub const BG: u32 = 0x0b0b0b; // kumo-recessed
-pub const SURFACE: u32 = 0x141414; // kumo-base, lifted slightly to read without rings
+pub const SURFACE: u32 = 0x141414; // kumo-base, a bit lighter so cards show without a border ring
 pub const SURFACE_HOVER: u32 = 0x262626; // kumo-fill
 pub const SURFACE_PRESS: u32 = 0x333333; // between kumo-fill and kumo-interact
 pub const BORDER: u32 = 0x262626; // kumo-hairline
@@ -94,7 +94,7 @@ pub fn section(title: impl Into<SharedString>) -> Div {
     card(caption(title))
 }
 
-/// Section whose caption carries an info tooltip instead of an inline subtitle.
+/// Section with an info tooltip next to its caption.
 pub fn section_info(title: &'static str, about: impl Into<SharedString>) -> Div {
     card(
         div()

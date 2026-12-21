@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs rat-warp into ~/.local. Pass --autostart to start it in the tray at login.
+# Installs Rat WARP into ~/.local. With --autostart, it also starts in the tray at login.
 set -eu
 cd "$(dirname "$0")"
 prefix="${XDG_DATA_HOME:-$HOME/.local/share}"
@@ -15,4 +15,4 @@ if [ "${1:-}" = "--autostart" ]; then
         > "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/rat-warp.desktop"
 fi
 gtk-update-icon-cache -q "$prefix/icons/hicolor" 2>/dev/null || true
-echo "Installed rat-warp to ~/.local/bin. Make sure it is on your PATH."
+echo "Installed rat-warp in ~/.local/bin. Make sure that this folder is on your PATH."

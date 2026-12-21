@@ -1,5 +1,5 @@
 //! First-run setup: install the official client, start its service, register the device.
-//! Root steps go through `pkexec`, so the desktop's polkit agent shows the password prompt.
+//! Steps that need root run through `pkexec`, so the desktop's polkit agent asks for the password.
 
 use crate::warp;
 use anyhow::{Context as _, Result, bail};
@@ -33,7 +33,7 @@ impl Setup {
 pub enum InstallPlan {
     /// Shell script run as root through pkexec.
     Root(&'static str),
-    /// AUR helper command run in a terminal window, since it must not run as root.
+    /// AUR helper command for a terminal window. It must not run as root.
     Terminal(String),
     Manual,
 }
@@ -123,7 +123,7 @@ fn pkexec(args: &[&str]) -> Result<()> {
         Some(0) => Ok(()),
         Some(126) => bail!("Authentication was cancelled."),
         Some(127) => {
-            bail!("Not authorized. Your user may not be allowed to administer this machine.")
+            bail!("Not authorized. Your user may not have admin rights on this machine.")
         }
         _ => {
             let err = String::from_utf8_lossy(&out.stderr);
@@ -153,7 +153,7 @@ pub fn start_service() -> Result<()> {
     pkexec(&["systemctl", "enable", "--now", "warp-svc"])
 }
 
-/// Consumer registration, or a Zero Trust enrollment that opens the browser to sign in.
+/// Registers for free WARP, or joins a Zero Trust team. A team sign-in opens the browser.
 pub fn register(team: Option<&str>) -> Result<()> {
     let mut args = vec!["registration", "new"];
     args.extend(team);
@@ -164,7 +164,7 @@ pub fn delete_registration() -> Result<()> {
     warp::run(&["registration", "delete"])
 }
 
-/// Opens the user's terminal running `sh -c cmd`, without waiting for it.
+/// Opens the user's terminal with `sh -c cmd` and does not wait for it.
 fn open_terminal(cmd: &str) -> Result<()> {
     const DASH_DASH: &[&str] = &["gnome-terminal", "ptyxis", "kgx", "wezterm"];
     const BARE: &[&str] = &["kitty", "foot"];
@@ -203,7 +203,7 @@ fn open_terminal(cmd: &str) -> Result<()> {
             .with_context(|| format!("could not start {name}"))?;
         return Ok(());
     }
-    bail!("No terminal found. Run this yourself: {cmd}")
+    bail!("No terminal found. Run this command yourself: {cmd}")
 }
 
 #[cfg(test)]
