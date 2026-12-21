@@ -8,6 +8,13 @@ On first launch, Rat WARP asks you to accept Cloudflare's
 No `warp-cli` command runs before you accept. Your answer is saved in
 `~/.config/rat-warp/terms-accepted`.
 
+## Names
+
+WARP is the name of Cloudflare's connection. On phones, the free app is called 1.1.1.1. In 2026
+Cloudflare renamed its desktop WARP client to the Cloudflare One Client, but on Linux the
+command is still `warp-cli` and the service is still `warp-svc`. Rat WARP drives those two, so it
+works with both free WARP and Zero Trust accounts.
+
 ## Home
 
 The home screen has no settings. It shows the on/off switch, the status, the live download and
@@ -19,19 +26,22 @@ off. A state change sends a ripple through the grid, and the dots pulse amber wh
 
 ## Settings
 
-Settings open in the same window, so the window keeps its size. A narrow window shows only the
-page icons in the sidebar. Hover over an icon, a mode or the **i** next to a heading to read an
-explanation. On the Mode page, options that your Zero Trust organization controls show but are
-dimmed. Rat WARP hides the other settings that your organization controls.
+Settings slide in within the same window, so the window keeps its size. The sidebar
+shows page icons. Hover over an icon, a mode or the **i** next to a heading to read an
+explanation.
+
+With a Zero Trust account, your organization can lock some settings. A locked mode list or a
+switch that must stay on is still shown, but dimmed. The Families filter and trusted networks only
+apply to personal accounts, so Rat WARP hides them on Zero Trust.
 
 | Page | What you can do |
 | --- | --- |
 | Mode | Pick one of the seven modes and the tunnel protocol (MASQUE or WireGuard). |
 | Split tunnel | Add and remove rules: an IP, a CIDR range or a hostname. |
 | DNS | See the query count, set the Families filter and edit the fallback domains. |
-| Networks | See the active interface and set the trusted networks, where WARP turns off. |
-| Diagnostics | Run a speed test against `speed.cloudflare.com` and copy the result. See what Cloudflare's trace reports for this device. |
-| Account | See the plan and organization. Copy the device ID and public key. Stop the Cloudflare One app from opening on every connect. |
+| Networks | See the active interface. Personal accounts set trusted networks, where WARP turns off. Zero Trust accounts can reach the local network for a while and pick a virtual network. |
+| Diagnostics | Run a speed test against `speed.cloudflare.com` and copy the result. See what Cloudflare's trace reports. Save a `warp-diag` zip to Downloads. |
+| Account | See the plan, organization and whether the device is managed. Copy the device ID and public key. Enter a WARP+ key, or on Zero Trust sign in again and apply an admin code. Stop the Cloudflare One app from opening on every connect. |
 | About | A short intro, the version, and links to the source code and issues. |
 
 The Families filter has three options: Off, Malware (blocks harmful sites through 1.1.1.2) and
@@ -39,16 +49,24 @@ Strict (also blocks adult sites, through 1.1.1.3). WARP reconnects for a moment 
 
 ## Tray and notifications
 
-The tray menu shows the status, the mode and the latency. From it you can connect or disconnect,
-pick a mode or a Families filter, open the window or go straight to settings. Options the
-organization locks are greyed out. When you close the window, Rat WARP stays in the tray. If WARP
-disconnects or reconnects without your action, you get a notification.
+The tray menu, from top to bottom:
+
+- The status, then the mode and latency (or the reason WARP is off).
+- **Connect** or **Disconnect**.
+- **Mode** and **Families filter** submenus. They are greyed out while WARP is busy, and the mode
+  is greyed out when your organization locks it. Families only shows for personal accounts.
+- **Open Rat WARP**, **Settings** and **Quit**.
+
+When you close the window, Rat WARP stays in the tray. To start it in the tray at login, install
+with `./install.sh --autostart`. If WARP disconnects or reconnects without your action, you get a
+notification.
 
 ## Cloudflare One app
 
-The official package also installs Cloudflare's own tray app. It opens its window every time WARP
-connects or disconnects, and D-Bus starts it again after you quit it. The Account page can turn it
-off. This runs `systemctl --user mask --now warp-taskbar.service`, and turning it back on unmasks it.
+The official package also installs Cloudflare's own tray app, the Cloudflare One Client GUI. It
+opens its window every time WARP connects or disconnects, and D-Bus starts it again within seconds
+after you quit it. Turn off **Allow it to run** on the Account page to stop it. This runs
+`systemctl --user mask --now warp-taskbar.service`. Turning it back on unmasks and starts it.
 
 ## Setup
 

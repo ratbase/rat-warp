@@ -114,6 +114,8 @@ pub struct MainView {
     fallback_input: Entity<TextInput>,
     ssid_input: Entity<TextInput>,
     team_input: Entity<TextInput>,
+    license_input: Entity<TextInput>,
+    override_input: Entity<TextInput>,
     _subs: Vec<Subscription>,
 }
 
@@ -135,6 +137,8 @@ impl MainView {
         let fallback_input = input("example.internal", warp::add_fallback);
         let ssid_input = input("Wi-Fi name (SSID)", warp::add_trusted_ssid);
         let team_input = input("Zero Trust team name", |team| setup::register(Some(team)));
+        let license_input = input("WARP+ key", warp::set_license);
+        let override_input = input("Override code", warp::apply_override);
 
         Self {
             state,
@@ -149,6 +153,8 @@ impl MainView {
             fallback_input,
             ssid_input,
             team_input,
+            license_input,
+            override_input,
             _subs: subs,
         }
     }
@@ -427,36 +433,16 @@ impl MainView {
             )
         }
         .children(MODES.iter().map(|m| {
-            let active = current == Some(m.id);
             let id = m.id;
-            div()
-                .id(m.id)
-                .flex()
-                .items_center()
-                .gap_3()
-                .h(px(40.))
-                .px_3()
-                .rounded_lg()
-                .border_1()
-                .text_sm()
-                .when(active, |d| {
-                    d.bg(rgb(SELECTED_BG))
-                        .border_color(rgb(SELECTED_EDGE))
-                        .font_weight(FontWeight::MEDIUM)
-                })
-                .when(!active, |d| {
-                    d.border_color(gpui::transparent_black())
-                        .text_color(rgb(MUTED))
-                })
-                .tooltip(tip(m.blurb))
-                .when(!active && locked, |d| d.opacity(0.4))
-                .when(!active && !locked && !s.busy, |d| {
-                    d.cursor_pointer()
-                        .hover(|st| st.bg(rgb(SURFACE_HOVER)).text_color(rgb(TEXT)))
-                        .on_click(act(&self.state, move || warp::set_mode(id)))
-                })
-                .child(radio(active))
-                .child(m.title)
+            option_row(
+                m.id,
+                m.title,
+                current == Some(m.id),
+                locked,
+                s.busy,
+                act(&self.state, move || warp::set_mode(id)),
+            )
+            .tooltip(tip(m.blurb))
         }));
 
         let protocol = ["MASQUE", "WireGuard"]
@@ -494,7 +480,7 @@ impl MainView {
             title,
             "Add a website, an IP address, or a range like 10.0.0.0/8.",
         )
-        .child(add_row(&self.split_input, "Add"))
+        .child(input_row(&self.split_input, Some(Icon::Plus), "Add"))
         .when(rules.is_empty(), |sec| sec.child(empty("No rules.")))
         .children(rules.into_iter().map(|e| {
             let v = e.value.clone();
@@ -524,7 +510,7 @@ impl MainView {
             "Fallback domains",
             "Names that your local network looks up instead of Cloudflare, such as printers or office servers.",
         )
-        .child(add_row(&self.fallback_input, "Add"))
+        .child(input_row(&self.fallback_input, Some(Icon::Plus), "Add"))
         .child(
             div()
                 .flex()
@@ -549,7 +535,7 @@ impl MainView {
             .into_any_element()
     }
 
-    fn render_networks(&self, d: &Details) -> AnyElement {
+    fn render_networks(&self, s: &WarpState, d: &Details) -> AnyElement {
         let device = section("This device").child(match &d.iface {
             Some(i) => {
                 let kind = match (i.kind.as_deref(), i.ssid.as_deref()) {
@@ -586,7 +572,7 @@ impl MainView {
             "All Ethernet networks",
             d.trusted_ethernet,
         ))
-        .child(add_row(&self.ssid_input, "Trust"))
+        .child(input_row(&self.ssid_input, Some(Icon::Plus), "Trust"))
         .children(d.trusted_ssids.iter().map(|ssid| {
             let v = ssid.clone();
             removable_row(
@@ -596,9 +582,44 @@ impl MainView {
             )
         }));
 
+        let on = d.lan_access;
+        let lan = section_info(
+            "Local network",
+            "Lets you reach printers and other devices on this network for a while. Your organization decides if this is allowed and for how long.",
+        )
+        .child(toggle_row(
+            "lan",
+            "Reach local devices",
+            on,
+            act(&self.state, move || warp::set_lan_access(!on)),
+        ));
+
+        let vnets = section_info(
+            "Virtual network",
+            "Your organization offers more than one private network. Pick the one to reach.",
+        )
+        .children(d.vnets.iter().map(|v| {
+            let id = v.value.clone();
+            let label = if v.description.is_empty() {
+                short(&v.value)
+            } else {
+                v.description.clone()
+            };
+            option_row(
+                SharedString::from(format!("vnet-{id}")),
+                label,
+                d.active_vnet.as_deref() == Some(id.as_str()),
+                false,
+                s.busy,
+                act(&self.state, move || warp::set_vnet(&id)),
+            )
+        }));
+
         stack()
             .child(device)
             .when(d.is_consumer(), |p| p.child(trusted))
+            .when(!d.is_consumer(), |p| p.child(lan))
+            .when(d.vnets.len() > 1, |p| p.child(vnets))
             .into_any_element()
     }
 
@@ -652,7 +673,19 @@ impl MainView {
                 .filter_map(|&k| speedtest::get(&s.trace, k).map(|v| mono_row(k, v.to_string()))),
         );
 
-        stack().child(speed).child(edge).into_any_element()
+        stack().child(speed).child(edge).child(
+            section_info(
+                "Diagnostics file",
+                "Collects WARP logs into a zip in your Downloads folder, for a bug report or Cloudflare support. It can take a minute.",
+            )
+            .child(
+                div().flex().child(
+                    button("diag", None, "Collect", !s.busy)
+                        .on_click(act(&self.state, warp::collect_diag)),
+                ),
+            ),
+        )
+        .into_any_element()
     }
 
     fn render_account(&self, d: &Details, cx: &Context<Self>) -> AnyElement {
@@ -728,6 +761,36 @@ impl MainView {
                     )),
                 )
             })
+            .when(d.is_consumer(), |page| {
+                page.child(
+                    section_info(
+                        "WARP+",
+                        "Paste a WARP+ key from the 1.1.1.1 app on your phone to use your WARP+ plan on this device.",
+                    )
+                    .child(input_row(&self.license_input, None, "Apply")),
+                )
+            })
+            .when(!d.is_consumer(), |page| {
+                page.child(
+                    section_info(
+                        "Sign in",
+                        "If your organization asks you to sign in again, this opens the sign-in page in your browser.",
+                    )
+                    .child(
+                        div().flex().child(
+                            button("reauth", Some(Icon::Refresh), "Sign in again", true)
+                                .on_click(act(&self.state, warp::reauth)),
+                        ),
+                    ),
+                )
+                .child(
+                    section_info(
+                        "Admin code",
+                        "Your admin can give you a one-time code that unlocks a setting for a while, for example to turn WARP off.",
+                    )
+                    .child(input_row(&self.override_input, None, "Apply")),
+                )
+            })
             .child(
                 section_info(
                     "Registration",
@@ -752,7 +815,7 @@ impl MainView {
             (Page::Mode, Some(d)) => self.render_mode(s, d),
             (Page::Split, Some(d)) => self.render_split(d),
             (Page::Dns, Some(d)) => self.render_dns(d),
-            (Page::Networks, Some(d)) => self.render_networks(d),
+            (Page::Networks, Some(d)) => self.render_networks(s, d),
             (Page::Account, Some(d)) => self.render_account(d, cx),
         };
         let account = s.details.as_ref().map(|d| {
@@ -904,7 +967,7 @@ impl MainView {
                 || setup::register(None),
             )))
             .child(label("Or join a Zero Trust team").pt_1())
-            .child(add_row(&self.team_input, "Join"))
+            .child(input_row(&self.team_input, None, "Join"))
         });
 
         scroll_page(
@@ -1332,12 +1395,54 @@ fn radio(on: bool) -> impl IntoElement {
         })
 }
 
-fn add_row(input: &Entity<TextInput>, label: &'static str) -> impl IntoElement {
+/// A selectable row with a radio dot, as in the mode list.
+fn option_row(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<SharedString>,
+    active: bool,
+    locked: bool,
+    busy: bool,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap_3()
+        .h(px(40.))
+        .px_3()
+        .rounded_lg()
+        .border_1()
+        .text_sm()
+        .when(active, |d| {
+            d.bg(rgb(SELECTED_BG))
+                .border_color(rgb(SELECTED_EDGE))
+                .font_weight(FontWeight::MEDIUM)
+        })
+        .when(!active, |d| {
+            d.border_color(gpui::transparent_black())
+                .text_color(rgb(MUTED))
+        })
+        .when(!active && locked, |d| d.opacity(0.4))
+        .when(!active && !locked && !busy, |d| {
+            d.cursor_pointer()
+                .hover(|st| st.bg(rgb(SURFACE_HOVER)).text_color(rgb(TEXT)))
+                .on_click(on_click)
+        })
+        .child(radio(active))
+        .child(label.into())
+}
+
+fn input_row(
+    input: &Entity<TextInput>,
+    icon: Option<Icon>,
+    label: &'static str,
+) -> impl IntoElement {
     let target = input.clone();
     div().flex().gap_2().child(input.clone()).child(
         button(
             SharedString::from(format!("add-{}", input.entity_id())),
-            Some(Icon::Plus),
+            icon,
             label,
             true,
         )

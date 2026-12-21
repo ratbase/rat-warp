@@ -32,12 +32,20 @@
       <caption>Home screen with WARP connected</caption>
     </screenshot>
     <screenshot>
-      <image>https://ratbase.github.io/rat-warp/settings.png</image>
+      <image>https://ratbase.github.io/rat-warp/mode.png</image>
       <caption>Choose the connection mode</caption>
     </screenshot>
     <screenshot>
       <image>https://ratbase.github.io/rat-warp/setup.png</image>
       <caption>Install WARP in three steps</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://ratbase.github.io/rat-warp/split-tunnel.png</image>
+      <caption>Choose what skips WARP</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://ratbase.github.io/rat-warp/dns.png</image>
+      <caption>Families filter and fallback domains</caption>
     </screenshot>
   </screenshots>
   <keywords>
@@ -52,6 +60,7 @@
   </categories>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.11.0" date="2026-12-21"/>
     <release version="0.10.0" date="2026-12-21"/>
   </releases>
 </component>

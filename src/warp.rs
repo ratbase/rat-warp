@@ -82,6 +82,9 @@ pub struct Details {
     pub trusted_ssids: Vec<String>,
     /// Whether Cloudflare's own tray app may run. `None` when it is not installed.
     pub official_app: Option<bool>,
+    pub vnets: Vec<Entry>,
+    pub active_vnet: Option<String>,
+    pub lan_access: bool,
 }
 
 impl Details {
@@ -241,6 +244,7 @@ fn details() -> Details {
     let dns = get(&["dns", "stats"]);
     let ovr = get(&["override", "show"]);
     let ssids = get(&["trusted", "ssid", "list"]);
+    let vnet = get(&["vnet"]);
     let s = settings.get("settings").unwrap_or(&Value::Null);
 
     let iface = ["v4_iface", "v6_iface"]
@@ -285,6 +289,21 @@ fn details() -> Details {
         trusted_ethernet: bool_at(s, "/disable_for_ethernet"),
         trusted_ssids: entries(Some(&ssids)).into_iter().map(|e| e.value).collect(),
         official_app: official_app(),
+        vnets: vnet
+            .get("virtual_networks")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|v| {
+                Some(Entry {
+                    value: str_at(v, "/id").or_else(|| str_at(v, "/vnet_id"))?,
+                    description: str_at(v, "/name").unwrap_or_default(),
+                })
+            })
+            .collect(),
+        active_vnet: str_at(&vnet, "/active_vnet_id"),
+        lan_access: cli(&["override", "local-network", "show"])
+            .is_ok_and(|t| !t.to_lowercase().starts_with("no ")),
     }
 }
 
@@ -422,6 +441,55 @@ pub fn set_families(mode: &str) -> Result<()> {
 /// `kind` is `wifi` or `ethernet`.
 pub fn set_trusted(kind: &str, on: bool) -> Result<()> {
     run(&["trusted", kind, if on { "enable" } else { "disable" }])
+}
+
+pub fn set_vnet(id: &str) -> Result<()> {
+    run(&["vnet", id])
+}
+
+/// Opens the local network for the time your organization allows, or closes it again.
+pub fn set_lan_access(on: bool) -> Result<()> {
+    run(&[
+        "override",
+        "local-network",
+        if on { "allow" } else { "stop" },
+    ])
+}
+
+/// Opens the browser to sign in to Cloudflare Access again.
+pub fn reauth() -> Result<()> {
+    run(&["debug", "access-reauth"])
+}
+
+/// Moves this device to the WARP+ account that owns `key`.
+pub fn set_license(key: &str) -> Result<()> {
+    run(&["registration", "license", key.trim()])
+}
+
+/// Applies a temporary admin override code from the Zero Trust dashboard.
+pub fn apply_override(code: &str) -> Result<()> {
+    run(&["override", code.trim()])
+}
+
+/// Saves a `warp-diag` zip to Downloads and opens the folder.
+pub fn collect_diag() -> Result<()> {
+    let dir = Command::new("xdg-user-dir")
+        .arg("DOWNLOAD")
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|d| !d.is_empty())
+        .or_else(|| std::env::var("HOME").ok())
+        .context("no folder to save diagnostics in")?;
+    let out = Command::new("warp-diag")
+        .args(["--no-ansi", "--output", &dir])
+        .output()
+        .context("warp-diag not found. It comes with the cloudflare-warp package")?;
+    if !out.status.success() {
+        bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    Command::new("xdg-open").arg(&dir).spawn()?;
+    Ok(())
 }
 
 pub fn add_trusted_ssid(ssid: &str) -> Result<()> {

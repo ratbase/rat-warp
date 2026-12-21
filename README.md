@@ -15,19 +15,10 @@ pick a mode and change settings without the terminal. It also installs WARP for 
 
 ## Features
 
-- **One switch** to connect and disconnect, with live speed, latency, data center and exit IP.
-- **All seven modes**: WARP, WARP + DNS over HTTPS or TLS, Tunnel only, DNS only (1.1.1.1) and
-  Local proxy. Switch between MASQUE and WireGuard.
-- **Settings without commands**: split tunnel rules, Families filter (block malware or adult
-  sites), fallback domains and trusted Wi-Fi networks.
-- **Tray icon** with status, Connect, mode and filter menus. It stays in the tray when you close
-  the window, and it can start at login.
-- **Installs WARP for you** on Ubuntu, Debian, Mint, Fedora, RHEL, Rocky, AlmaLinux, Arch,
-  Manjaro and CachyOS, then starts the service and registers the device.
-- **Zero Trust ready**: join your team, and settings your organization locks show as locked.
-- **Speed test** and Cloudflare trace built in.
-- **Small and native**: one 12 MB AppImage written in Rust with GPUI. No Electron. Works on
-  Wayland and X11.
+- One switch with live speed, latency, data center and exit IP
+- All seven WARP modes, split tunnel, Families filter and fallback domains
+- Tray menu, and a setup screen that installs WARP for you
+- Works with free WARP and Zero Trust, on Wayland and X11
 
 ## Install
 
@@ -49,37 +40,11 @@ You need a 64-bit Linux with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedor
 and a GPU with Vulkan support. If the WARP client is not installed, Rat WARP shows a setup screen
 that installs it.
 
-## FAQ
-
-**How do I use Cloudflare WARP on Linux without the terminal?**
-Cloudflare's Linux client is mostly `warp-cli`. Open Rat WARP and turn on the switch. On first
-launch it asks you to accept Cloudflare's terms, then it installs and registers WARP if needed.
-
-**Is WARP the same as the Cloudflare One Client?**
-Yes. In 2026 Cloudflare renamed its desktop WARP client to the Cloudflare One Client. WARP is
-still the name of the connection, and the Linux tools are still `warp-cli` and `warp-svc`. On
-phones the free app is called 1.1.1.1.
-
-**Is Rat WARP made by Cloudflare?**
-No. It is a community app that runs Cloudflare's official `warp-cli` and `warp-svc`. It sends
-nothing anywhere except to Cloudflare, through the official client.
-
-**Does it work with Cloudflare Zero Trust (Cloudflare One)?**
-Yes. Join your team from the setup screen. Settings that your organization controls show as
-locked.
-
-**Cloudflare's own app keeps popping up. How do I stop it?**
-The official package includes a tray app that opens its window every time WARP connects. Turn it
-off on the Account page in Rat WARP.
-
-**Is WARP a VPN?**
-WARP sends your traffic through Cloudflare's network, like a VPN, but it is built for privacy and
-speed, not to hide your location or let you pick a country.
-
 ## Docs
 
 - [Features](docs/features.md): every screen, the tray and the setup steps
 - [Development](docs/development.md): build, AppImage, debug flags and code layout
+- [Comparison](docs/comparison.md): Rat WARP next to the Cloudflare One Client
 - [Pixel style](docs/pixel-style.md): how the dot graphics work
 
 ## License
