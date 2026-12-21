@@ -14,6 +14,7 @@ use std::time::Duration;
 
 const SIDEBAR_W: f32 = 216.;
 const CONTENT_MAX_W: f32 = 640.;
+const HOME_MAX_W: f32 = 460.;
 
 const LOGO_TXT: &str = include_str!("../assets/logo.txt");
 const LOGO_PNG: &[u8] = include_bytes!("../assets/icons/rat-warp-64.png");
@@ -76,7 +77,6 @@ fn mode_short(id: &str) -> &str {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
-    Overview,
     Mode,
     Split,
     Dns,
@@ -86,8 +86,7 @@ pub enum Page {
 }
 
 impl Page {
-    const ALL: [Page; 7] = [
-        Page::Overview,
+    const ALL: [Page; 6] = [
         Page::Mode,
         Page::Split,
         Page::Dns,
@@ -98,7 +97,6 @@ impl Page {
 
     fn label(self) -> &'static str {
         match self {
-            Page::Overview => "Overview",
             Page::Mode => "Mode",
             Page::Split => "Split tunnel",
             Page::Dns => "DNS",
@@ -110,7 +108,6 @@ impl Page {
 
     fn about(self) -> &'static str {
         match self {
-            Page::Overview => "Live traffic and where your connection exits.",
             Page::Mode => "What WARP protects: all traffic, only DNS, or a local proxy.",
             Page::Split => "Choose which addresses skip the tunnel or are the only ones in it.",
             Page::Dns => "Filtering and domains that resolve on your local network.",
@@ -120,15 +117,14 @@ impl Page {
         }
     }
 
-    /// `RAT_WARP_PAGE=dns` opens a specific page.
-    pub fn from_env() -> Self {
+    /// `RAT_WARP_PAGE=dns` opens a settings page. Anything else opens the home screen.
+    pub fn from_env() -> Option<Self> {
         let wanted = std::env::var("RAT_WARP_PAGE")
             .unwrap_or_default()
             .to_lowercase();
         Self::ALL
             .into_iter()
             .find(|p| p.label().to_lowercase().replace(' ', "-") == wanted)
-            .unwrap_or(Page::Overview)
     }
 }
 
@@ -161,7 +157,8 @@ where
 
 pub struct MainView {
     state: Entity<WarpState>,
-    page: Page,
+    /// `None` is the home screen, `Some` a settings page.
+    page: Option<Page>,
     copied: Option<&'static str>,
     show_install_script: bool,
     confirm_delete: bool,
@@ -248,28 +245,201 @@ impl MainView {
         .on_click(cx.listener(move |this, _, _, cx| this.copy(key, value.clone(), cx)))
     }
 
-    // ----- sidebar -----
+    fn go(&mut self, page: Option<Page>, cx: &mut Context<Self>) {
+        self.page = page;
+        self.confirm_delete = false;
+        cx.notify();
+    }
 
-    fn render_sidebar(&self, s: &WarpState, cx: &Context<Self>) -> impl IntoElement {
-        let brand = div()
+    // ----- home -----
+
+    fn render_home(&self, s: &WarpState, cx: &Context<Self>) -> impl IntoElement {
+        let (title, color, detail) = status_line(s);
+        let mode = s
+            .details
+            .as_ref()
+            .and_then(|d| d.mode.clone())
+            .map(|m| mode_short(&m).to_string());
+
+        let top = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(img(self.logo.clone()).w(px(28.)).h(px(28.)))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child("Rat WARP"),
+                    ),
+            )
+            .child(
+                button("open-settings", "Settings", true)
+                    .tooltip(tip(
+                        "Mode, split tunnel, DNS, networks, diagnostics and account",
+                    ))
+                    .on_click(cx.listener(|this, _, _, cx| this.go(Some(Page::Mode), cx))),
+            );
+
+        let hero = div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_4()
+            .py_6()
+            .child(self.render_switch(s, 96., 52.))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_2xl()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgb(color))
+                            .child(title),
+                    )
+                    .child(div().text_sm().text_color(rgb(MUTED)).child(detail)),
+            );
+
+        let body = match s.live.as_ref().and_then(|l| l.tunnel.clone()) {
+            Some(t) => {
+                let trace = s.trace.as_ref();
+                let get = |k: &str| trace.and_then(|t| trace_get(t, k)).map(str::to_owned);
+                let seen = match get("warp").as_deref() {
+                    Some("plus") => "WARP+",
+                    Some("on") => "WARP",
+                    Some("off") => "Not through WARP",
+                    _ => "–",
+                };
+                let tiles = div()
+                    .flex()
+                    .gap_2()
+                    .child(tile(
+                        "Download",
+                        rate(s.throughput.down),
+                        format!("{} total", bytes(t.bytes_received)),
+                    ))
+                    .child(tile(
+                        "Upload",
+                        rate(s.throughput.up),
+                        format!("{} total", bytes(t.bytes_sent)),
+                    ))
+                    .child(tile(
+                        "Latency",
+                        t.latency_ms.map_or("–".into(), |ms| format!("{ms} ms")),
+                        "to the edge",
+                    ));
+                let info = section("Connection")
+                    .when_some(mode, |d, m| d.child(row("Mode", m)))
+                    .child(row("Cloudflare sees", seen))
+                    .when_some(get("colo"), |d, c| d.child(row("Data center", c)))
+                    .when_some(get("ip"), |d, ip| d.child(mono_row("Exit IP", ip)));
+                stack().child(tiles).child(info).into_any_element()
+            }
+            None => div().into_any_element(),
+        };
+
+        div()
+            .id("home")
+            .size_full()
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .items_center()
+            .p_5()
+            .child(
+                div()
+                    .w_full()
+                    .max_w(px(HOME_MAX_W))
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .child(top)
+                    .child(hero)
+                    .when_some(s.error.clone(), |d, err| d.child(error_box(err)))
+                    .child(body),
+            )
+    }
+
+    fn render_switch(&self, s: &WarpState, w: f32, h: f32) -> impl IntoElement {
+        let on = s.is_on();
+        let locked = s.details.as_ref().is_some_and(|d| d.switch_locked);
+        let anim = || Animation::new(Duration::from_millis(280)).with_easing(ease_out_quint());
+        let inset = h * 0.1;
+        let knob_size = h - 2. * inset;
+        let travel = w - knob_size - 2. * inset;
+        let state = self.state.clone();
+
+        let knob = div()
+            .absolute()
+            .top(px(inset))
+            .size(px(knob_size))
+            .rounded_full()
+            .bg(rgb(WHITE))
+            .shadow_md()
+            .with_animation(
+                ElementId::from(SharedString::from(format!("knob-{on}"))),
+                anim(),
+                move |el, t| el.left(px(inset + travel * if on { t } else { 1. - t })),
+            );
+
+        div()
+            .id("switch")
+            .relative()
+            .flex_none()
+            .w(px(w))
+            .h(px(h))
+            .rounded_full()
+            .when(!locked, |d| {
+                d.cursor_pointer()
+                    .active(|st| st.opacity(0.85))
+                    .on_click(move |_, _, cx| state.update(cx, |s, cx| s.toggle(cx)))
+            })
+            .when(locked, |d| {
+                d.opacity(0.5)
+                    .tooltip(tip("Your organization keeps WARP on."))
+            })
+            .child(knob)
+            .with_animation(
+                ElementId::from(SharedString::from(format!("track-{on}"))),
+                anim(),
+                move |el, t| el.bg(mix(TRACK_OFF, ORANGE, if on { t } else { 1. - t })),
+            )
+    }
+
+    // ----- settings -----
+
+    fn render_sidebar(&self, s: &WarpState, current: Page, cx: &Context<Self>) -> impl IntoElement {
+        let back = div()
+            .id("back")
             .flex()
             .items_center()
             .gap_2()
+            .h(px(32.))
             .px_2()
-            .child(img(self.logo.clone()).w(px(32.)).h(px(32.)))
-            .child(
-                div()
-                    .text_base()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child("Rat WARP"),
-            );
+            .rounded_lg()
+            .text_sm()
+            .text_color(rgb(MUTED))
+            .cursor_pointer()
+            .hover(|st| st.bg(rgb(SURFACE)).text_color(rgb(TEXT)))
+            .on_click(cx.listener(|this, _, _, cx| this.go(None, cx)))
+            .child("‹")
+            .child("Back");
 
         let nav = div()
             .flex()
             .flex_col()
             .gap_0p5()
             .children(Page::ALL.into_iter().map(|page| {
-                let active = self.page == page;
+                let active = current == page;
                 div()
                     .id(page.label())
                     .flex()
@@ -289,10 +459,7 @@ impl MainView {
                             .hover(|st| st.bg(rgb(SURFACE)).text_color(rgb(TEXT)))
                             .active(|st| st.bg(rgb(SURFACE_HOVER)))
                     })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.page = page;
-                        cx.notify();
-                    }))
+                    .on_click(cx.listener(move |this, _, _, cx| this.go(Some(page), cx)))
                     .child(page.label())
             }));
 
@@ -312,20 +479,25 @@ impl MainView {
             .h_full()
             .flex()
             .flex_col()
-            .gap_4()
+            .gap_3()
             .p_3()
-            .pt_4()
-            .bg(rgb(BG))
             .border_r_1()
             .border_color(rgb(BORDER))
-            .child(brand)
-            .child(self.render_connection_card(s))
+            .child(back)
+            .child(
+                div()
+                    .px_3()
+                    .pt_1()
+                    .text_xs()
+                    .text_color(rgb(FAINT))
+                    .child("SETTINGS"),
+            )
             .child(nav)
             .child(div().flex_1())
             .when_some(account, |d, a| {
                 d.child(
                     div()
-                        .px_2()
+                        .px_3()
                         .text_xs()
                         .text_color(rgb(FAINT))
                         .overflow_hidden()
@@ -335,207 +507,51 @@ impl MainView {
             })
     }
 
-    fn render_connection_card(&self, s: &WarpState) -> impl IntoElement {
-        let (title, color, detail) = status_line(s);
-        div()
-            .flex()
-            .items_center()
-            .gap_3()
-            .p_3()
-            .rounded_xl()
-            .bg(rgb(SURFACE))
-            .border_1()
-            .border_color(rgb(BORDER))
-            .child(self.render_switch(s))
-            .child(
-                div()
-                    .id("status-text")
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .tooltip(tip(detail))
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(rgb(color))
-                            .child(title),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(rgb(MUTED))
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .child(
-                                s.details
-                                    .as_ref()
-                                    .and_then(|d| d.mode.clone())
-                                    .map_or(String::new(), |m| mode_short(&m).to_string()),
-                            ),
-                    ),
-            )
-    }
-
-    fn render_switch(&self, s: &WarpState) -> impl IntoElement {
-        const W: f32 = 48.;
-        const H: f32 = 28.;
-        const KNOB: f32 = 22.;
-        let on = s.is_on();
-        let locked = s.details.as_ref().is_some_and(|d| d.switch_locked);
-        let anim = || Animation::new(Duration::from_millis(240)).with_easing(ease_out_quint());
-        let inset = (H - KNOB) / 2.;
-        let travel = W - KNOB - 2. * inset;
-        let state = self.state.clone();
-
-        let knob = div()
-            .absolute()
-            .top(px(inset))
-            .size(px(KNOB))
-            .rounded_full()
-            .bg(rgb(WHITE))
-            .shadow_sm()
-            .with_animation(
-                ElementId::from(SharedString::from(format!("knob-{on}"))),
-                anim(),
-                move |el, t| el.left(px(inset + travel * if on { t } else { 1. - t })),
-            );
-
-        div()
-            .id("switch")
-            .relative()
-            .flex_none()
-            .w(px(W))
-            .h(px(H))
-            .rounded_full()
-            .tooltip(tip(if on { "Turn WARP off" } else { "Turn WARP on" }))
-            .when(!locked, |d| {
-                d.cursor_pointer()
-                    .active(|st| st.opacity(0.85))
-                    .on_click(move |_, _, cx| state.update(cx, |s, cx| s.toggle(cx)))
-            })
-            .when(locked, |d| d.opacity(0.5))
-            .child(knob)
-            .with_animation(
-                ElementId::from(SharedString::from(format!("track-{on}"))),
-                anim(),
-                move |el, t| el.bg(mix(TRACK_OFF, ORANGE, if on { t } else { 1. - t })),
-            )
-    }
-
-    // ----- pages -----
-
-    fn render_overview(&self, s: &WarpState) -> AnyElement {
-        let (title, color, detail) = status_line(s);
-        let banner = div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(
-                div()
-                    .text_3xl()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(rgb(color))
-                    .child(title),
-            )
-            .child(div().text_sm().text_color(rgb(MUTED)).child(detail));
-
-        let Some(t) = s.live.as_ref().and_then(|l| l.tunnel.clone()) else {
-            return stack()
-                .child(banner)
-                .child(section("Traffic").child(empty("Turn WARP on to see live traffic.")))
-                .into_any_element();
-        };
-
-        let metrics = div()
-            .flex()
-            .gap_2()
-            .child(tile(
-                "Download",
-                rate(s.throughput.down),
-                format!("{} total", bytes(t.bytes_received)),
-            ))
-            .child(tile(
-                "Upload",
-                rate(s.throughput.up),
-                format!("{} total", bytes(t.bytes_sent)),
-            ))
-            .child(tile(
-                "Latency",
-                t.latency_ms.map_or("–".into(), |ms| format!("{ms} ms")),
-                "to the edge",
-            ))
-            .child(tile(
-                "Loss",
-                t.loss.map_or("–".into(), |l| format!("{:.2}%", l * 100.)),
-                "estimated",
-            ));
-
-        let trace = s.trace.as_ref();
-        let get = |k: &str| trace.and_then(|t| trace_get(t, k)).map(str::to_owned);
-        let seen = match get("warp").as_deref() {
-            Some("plus") => "WARP+",
-            Some("on") => "WARP",
-            Some("off") => "Not through WARP",
-            _ => "–",
-        };
-        let edge = match (get("colo"), t.endpoint.clone()) {
-            (Some(colo), Some(ip)) => format!("{colo} · {ip}"),
-            (Some(colo), None) => colo,
-            (None, Some(ip)) => ip,
-            (None, None) => "–".into(),
-        };
-        let details = section("Connection")
-            .child(row("Cloudflare sees", seen))
-            .child(mono_row("Edge", edge))
-            .when_some(get("ip"), |d, ip| d.child(mono_row("Exit IP", ip)))
-            .when_some(t.protocol, |d, p| d.child(row("Protocol", p)))
-            .when_some(t.secs_since_handshake, |d, secs| {
-                d.child(row("Last handshake", format!("{secs}s ago")))
-            });
-
-        stack()
-            .child(banner)
-            .child(section("Traffic").child(metrics))
-            .child(details)
-            .into_any_element()
-    }
-
     fn render_mode(&self, s: &WarpState) -> AnyElement {
         let d = s.details.as_ref();
         let current = d.and_then(|d| d.mode.clone());
         let allowed = d.is_none_or(|d| d.mode_switch_allowed);
 
-        let modes = section("Connection mode")
-            .when(!allowed, |sec| {
-                sec.child(notice(format!("Managed by {}.", s.org_label())))
-            })
-            .children(MODES.iter().map(|m| {
-                let active = current.as_deref() == Some(m.id);
-                let id = m.id;
-                div()
-                    .id(m.id)
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .h(px(40.))
-                    .px_3()
-                    .rounded_lg()
-                    .border_1()
-                    .border_color(rgb(if active { ORANGE } else { BORDER }))
-                    .when(active, |d| d.bg(rgb(SELECTED_BG)))
-                    .when(!allowed && !active, |d| d.opacity(0.45))
-                    .tooltip(tip(m.blurb))
-                    .when(allowed && !active && !s.busy, |d| {
-                        d.cursor_pointer()
-                            .hover(|st| st.bg(rgb(SURFACE_HOVER)))
-                            .active(|st| st.bg(rgb(SURFACE_PRESS)))
-                            .on_click(act(&self.state, move || warp::set_mode(id)))
-                    })
-                    .child(radio(active))
-                    .child(div().text_sm().child(m.title))
-            }));
+        let modes = if allowed {
+            section("Connection mode")
+        } else {
+            section_info(
+                "Connection mode",
+                format!(
+                    "Managed by {}. Only your admin can change it.",
+                    s.org_label()
+                ),
+            )
+        };
+        let modes = modes.children(
+            MODES
+                .iter()
+                .filter(|m| allowed || current.as_deref() == Some(m.id))
+                .map(|m| {
+                    let active = current.as_deref() == Some(m.id);
+                    let id = m.id;
+                    div()
+                        .id(m.id)
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .h(px(40.))
+                        .px_3()
+                        .rounded_lg()
+                        .border_1()
+                        .border_color(rgb(if active { ORANGE } else { BORDER }))
+                        .when(active, |d| d.bg(rgb(SELECTED_BG)))
+                        .tooltip(tip(m.blurb))
+                        .when(allowed && !active && !s.busy, |d| {
+                            d.cursor_pointer()
+                                .hover(|st| st.bg(rgb(SURFACE_HOVER)))
+                                .active(|st| st.bg(rgb(SURFACE_PRESS)))
+                                .on_click(act(&self.state, move || warp::set_mode(id)))
+                        })
+                        .child(radio(active))
+                        .child(div().text_sm().child(m.title))
+                }),
+        );
 
         let consumer = d.is_some_and(Details::is_consumer);
         let protocol = d
@@ -546,7 +562,6 @@ impl MainView {
             "Tunnel protocol",
             "MASQUE runs over HTTP/3 and passes most firewalls. WireGuard is the older UDP protocol.",
         )
-        .when(!consumer, |sec| sec.child(notice("Set by your organization.")))
         .child(segmented(
             "protocol",
             &[("masque", "MASQUE"), ("wireguard", "WireGuard")],
@@ -555,7 +570,10 @@ impl MainView {
             |v| act(&self.state, move || warp::set_protocol(if v == "masque" { "MASQUE" } else { "WireGuard" })),
         ));
 
-        stack().child(modes).child(tunnel).into_any_element()
+        stack()
+            .child(modes)
+            .when(consumer, |d| d.child(tunnel))
+            .into_any_element()
     }
 
     fn render_split(&self, s: &WarpState) -> AnyElement {
@@ -598,9 +616,6 @@ impl MainView {
             "Families filter",
             "Block malware, or malware and adult content, at the DNS level.",
         )
-        .when(!consumer, |sec| {
-            sec.child(notice("Set by your organization."))
-        })
         .child(segmented(
             "families",
             &[
@@ -634,7 +649,7 @@ impl MainView {
 
         stack()
             .child(stats)
-            .child(filter)
+            .when(consumer, |d| d.child(filter))
             .child(fallback)
             .into_any_element()
     }
@@ -669,9 +684,6 @@ impl MainView {
             "Trusted networks",
             "WARP turns itself off while you are on these networks.",
         )
-        .when(!consumer, |sec| {
-            sec.child(notice("Personal accounts only."))
-        })
         .child(toggle_row(
             "trust-wifi",
             "All Wi-Fi networks",
@@ -692,9 +704,7 @@ impl MainView {
                 act(&self.state, move || warp::set_trusted_ethernet(on))
             },
         ))
-        .when(consumer, |sec| {
-            sec.child(add_row(&self.ssid_input, "Trust"))
-        })
+        .child(add_row(&self.ssid_input, "Trust"))
         .children(d.trusted_ssids.iter().map(|ssid| {
             let v = ssid.clone();
             removable_row(
@@ -704,7 +714,10 @@ impl MainView {
             )
         }));
 
-        stack().child(device).child(trusted).into_any_element()
+        stack()
+            .child(device)
+            .when(consumer, |d| d.child(trusted))
+            .into_any_element()
     }
 
     fn render_diagnostics(&self, s: &WarpState, cx: &Context<Self>) -> AnyElement {
@@ -1065,8 +1078,10 @@ impl Render for MainView {
                 .into_any_element();
         }
 
-        let body = match self.page {
-            Page::Overview => self.render_overview(s),
+        let Some(page) = self.page else {
+            return root.child(self.render_home(s, cx)).into_any_element();
+        };
+        let body = match page {
             Page::Mode => self.render_mode(s),
             Page::Split => self.render_split(s),
             Page::Dns => self.render_dns(s),
@@ -1074,9 +1089,8 @@ impl Render for MainView {
             Page::Diagnostics => self.render_diagnostics(s, cx),
             Page::Account => self.render_account(s, cx),
         };
-        let page = self.page;
 
-        root.child(self.render_sidebar(s, cx))
+        root.child(self.render_sidebar(s, page, cx))
             .child(
                 div()
                     .id("content")

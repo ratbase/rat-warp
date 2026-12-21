@@ -444,7 +444,7 @@ pub fn info(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful
 }
 
 /// Section whose caption carries an info tooltip instead of an inline subtitle.
-pub fn section_info(title: &'static str, about: &'static str) -> Div {
+pub fn section_info(title: &'static str, about: impl Into<SharedString>) -> Div {
     div()
         .flex()
         .flex_col()
