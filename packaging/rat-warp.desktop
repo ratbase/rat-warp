@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=Rat WARP
+Name=rat-warp
 GenericName=Cloudflare WARP client
 Comment=Control Cloudflare WARP: connect, switch modes, see live tunnel stats
 Exec=rat-warp
-Icon=network-vpn
+Icon=rat-warp
 Terminal=false
 Categories=Network;Utility;
 Keywords=warp;cloudflare;vpn;1.1.1.1;zero trust;

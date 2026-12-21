@@ -1,8 +1,11 @@
-//! Small styling vocabulary shared by every screen.
+//! Colors, fonts and the small component kit shared by every screen.
 
 use std::sync::OnceLock;
 
-use gpui::{App, Div, Hsla, IntoElement, ParentElement, Rgba, SharedString, Styled, div, px, rgb};
+use gpui::{
+    App, ClickEvent, Div, ElementId, Hsla, Rgba, SharedString, Stateful, Window, div, prelude::*,
+    px, rgb, rgba,
+};
 
 pub const ORANGE: u32 = 0xf6821f;
 pub const AMBER: u32 = 0xffb84d;
@@ -29,7 +32,7 @@ const MONO_FONTS: &[&str] = &[
     "Noto Sans Mono",
 ];
 
-/// Pick the first installed UI and mono font. Call once at startup.
+/// Picks the first installed UI and mono font. Call once at startup.
 pub fn init_fonts(cx: &App) {
     let installed = cx.text_system().all_font_names();
     let pick = |wanted: &[&str], fallback: &str| -> SharedString {
@@ -57,7 +60,6 @@ pub fn mono_font() -> SharedString {
     FONTS.get().map_or("monospace".into(), |f| f.1.clone())
 }
 
-/// Linear blend between two RGB colors.
 pub fn mix(a: u32, b: u32, t: f32) -> Hsla {
     let (a, b): (Rgba, Rgba) = (rgb(a), rgb(b));
     let l = |x: f32, y: f32| x + (y - x) * t;
@@ -70,7 +72,6 @@ pub fn mix(a: u32, b: u32, t: f32) -> Hsla {
     .into()
 }
 
-/// Rounded surface with an uppercase caption.
 pub fn section(title: impl Into<SharedString>) -> Div {
     div()
         .flex()
@@ -92,7 +93,6 @@ pub fn caption(text: impl Into<SharedString>) -> impl IntoElement {
         .child(text.into().to_uppercase())
 }
 
-/// Label on the left, value on the right.
 pub fn row(label: impl Into<SharedString>, value: impl Into<SharedString>) -> Div {
     row_with(label, value, ui_font())
 }
@@ -124,7 +124,6 @@ fn row_with(
         )
 }
 
-/// One metric tile: big number, small caption.
 pub fn tile(
     label: &'static str,
     value: impl Into<SharedString>,
@@ -157,18 +156,6 @@ pub fn empty(text: impl Into<SharedString>) -> Div {
         .child(text.into())
 }
 
-pub fn pill(text: impl Into<SharedString>, fg: u32, bg: Hsla) -> Div {
-    div()
-        .px_2()
-        .py(px(2.))
-        .rounded_full()
-        .text_xs()
-        .font_weight(gpui::FontWeight::MEDIUM)
-        .text_color(rgb(fg))
-        .bg(bg)
-        .child(text.into())
-}
-
 pub fn bytes(n: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut v = n as f64;
@@ -186,6 +173,181 @@ pub fn bytes(n: u64) -> String {
 
 pub fn rate(bytes_per_sec: f64) -> String {
     format!("{}/s", bytes(bytes_per_sec.max(0.0) as u64))
+}
+
+type Handler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
+
+pub fn button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    enabled: bool,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .px_3()
+        .h(px(34.))
+        .flex()
+        .items_center()
+        .rounded_lg()
+        .text_sm()
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .bg(rgb(SURFACE_PRESS))
+        .border_1()
+        .border_color(rgb(BORDER))
+        .when(enabled, |d| {
+            d.cursor_pointer()
+                .hover(|s| s.bg(rgb(SURFACE_HOVER)).border_color(rgb(FAINT)))
+                .active(|s| s.bg(rgb(BG)))
+        })
+        .when(!enabled, |d| d.opacity(0.5))
+        .child(label.into())
+}
+
+pub fn link(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
+    div()
+        .id(id)
+        .text_sm()
+        .text_color(rgb(ORANGE))
+        .cursor_pointer()
+        .hover(|s| s.opacity(0.8))
+        .child(label.into())
+}
+
+/// Amber callout for "managed by your organization" style explanations.
+pub fn notice(text: impl Into<SharedString>) -> Div {
+    div()
+        .p_3()
+        .rounded_lg()
+        .bg(rgba(0xf6821f1a))
+        .text_sm()
+        .text_color(rgb(AMBER))
+        .child(text.into())
+}
+
+/// Row of mutually exclusive options. `on_pick` builds the click handler for a value.
+pub fn segmented<H>(
+    id: &'static str,
+    options: &[(&'static str, &'static str)],
+    current: &str,
+    enabled: bool,
+    on_pick: impl Fn(&'static str) -> H,
+) -> Div
+where
+    H: Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+{
+    div()
+        .flex()
+        .p_1()
+        .gap_1()
+        .rounded_lg()
+        .bg(rgb(BG))
+        .when(!enabled, |d| d.opacity(0.5))
+        .children(options.iter().map(|&(value, label)| {
+            let active = current == value;
+            div()
+                .id(SharedString::from(format!("{id}-{value}")))
+                .flex_1()
+                .flex()
+                .justify_center()
+                .py_1()
+                .rounded_md()
+                .text_sm()
+                .when(active, |d| d.bg(rgb(SURFACE_PRESS)).text_color(rgb(TEXT)))
+                .when(!active, |d| d.text_color(rgb(MUTED)))
+                .when(enabled && !active, |d| {
+                    d.cursor_pointer()
+                        .hover(|s| s.text_color(rgb(TEXT)))
+                        .on_click(on_pick(value))
+                })
+                .child(label)
+        }))
+}
+
+pub fn toggle_row(
+    id: &'static str,
+    label: &'static str,
+    on: bool,
+    enabled: bool,
+    on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let track = div()
+        .w(px(34.))
+        .h(px(20.))
+        .p(px(2.))
+        .rounded_full()
+        .flex()
+        .when(on, |d| d.justify_end())
+        .bg(rgb(if on { ORANGE } else { TRACK_OFF }))
+        .child(div().size(px(16.)).rounded_full().bg(rgb(0xffffff)));
+    div()
+        .id(id)
+        .flex()
+        .justify_between()
+        .items_center()
+        .text_sm()
+        .when(!enabled, |d| d.opacity(0.5))
+        .when(enabled, |d| d.cursor_pointer().on_click(on_toggle))
+        .child(label)
+        .child(track)
+}
+
+fn remove_button(id: SharedString, on_remove: Handler) -> impl IntoElement {
+    div()
+        .id(id)
+        .px_1()
+        .rounded_sm()
+        .text_color(rgb(FAINT))
+        .cursor_pointer()
+        .hover(|s| s.text_color(rgb(RED)).bg(rgb(RED_BG)))
+        .on_click(on_remove)
+        .child("✕")
+}
+
+pub fn removable_row(
+    value: &str,
+    description: &str,
+    on_remove: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    div()
+        .flex()
+        .items_center()
+        .gap_3()
+        .text_sm()
+        .child(
+            div()
+                .flex_1()
+                .font_family(mono_font())
+                .child(value.to_string()),
+        )
+        .child(div().text_color(rgb(FAINT)).child(description.to_string()))
+        .child(remove_button(
+            format!("rm-{value}").into(),
+            Box::new(on_remove),
+        ))
+}
+
+pub fn chip(
+    value: &str,
+    on_remove: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    div()
+        .flex()
+        .items_center()
+        .gap_1()
+        .pl_2()
+        .pr_1()
+        .py(px(2.))
+        .rounded_full()
+        .bg(rgb(BG))
+        .text_xs()
+        .font_family(mono_font())
+        .text_color(rgb(MUTED))
+        .child(value.to_string())
+        .child(remove_button(
+            format!("rm-{value}").into(),
+            Box::new(on_remove),
+        ))
 }
 
 #[cfg(test)]

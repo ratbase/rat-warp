@@ -1,12 +1,12 @@
-//! Thin wrapper around the official `warp-cli` binary.
-//!
-//! Every call shells out to `warp-cli -j ...` and parses the JSON output.
-//! Parsing is deliberately lenient: missing fields become `None`/defaults so a
-//! newer or older client never crashes the UI.
+//! Wrapper around the official `warp-cli`. Parsing is lenient: missing fields
+//! become `None` or defaults, so other client versions degrade instead of failing.
 
 use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
-use std::process::Command;
+use std::io::{BufRead, BufReader};
+use std::net::IpAddr;
+use std::process::{Command, Stdio};
+use std::time::Duration;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Live {
@@ -28,7 +28,6 @@ impl Live {
         self.status.eq_ignore_ascii_case("disconnecting")
     }
 
-    /// Whether the user's intent is "on" (connected or on the way there).
     pub fn wants_on(&self) -> bool {
         self.connected() || self.connecting()
     }
@@ -79,6 +78,18 @@ pub struct Details {
     pub dns_total: u64,
     pub dns_success: u64,
     pub override_active: bool,
+    pub protocol: Option<String>,
+    pub families: Option<String>,
+    pub trusted_wifi: bool,
+    pub trusted_ethernet: bool,
+    pub trusted_ssids: Vec<String>,
+}
+
+impl Details {
+    /// Zero Trust (team) registrations cannot use consumer-only settings.
+    pub fn is_consumer(&self) -> bool {
+        self.account_type.as_deref() != Some("team")
+    }
 }
 
 #[derive(Debug)]
@@ -96,17 +107,26 @@ fn cli(args: &[&str]) -> Result<String> {
     let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        let msg = if stderr.is_empty() { stdout } else { stderr };
-        bail!("{msg}");
+        bail!("{}", if stderr.is_empty() { stdout } else { stderr });
     }
     Ok(stdout)
+}
+
+fn run(args: &[&str]) -> Result<()> {
+    cli(args).map(drop)
 }
 
 fn json(args: &[&str]) -> Result<Value> {
     let mut full = vec!["-j"];
     full.extend_from_slice(args);
     let text = cli(&full)?;
-    serde_json::from_str(&text).with_context(|| format!("unexpected warp-cli output: {text}"))
+    let value: Value = serde_json::from_str(&text)
+        .with_context(|| format!("unexpected warp-cli output: {text}"))?;
+    // Some failures exit 0 and report {"code": ..., "error": ...}.
+    if let Some(err) = value.get("error").and_then(Value::as_str) {
+        bail!("{err}");
+    }
+    Ok(value)
 }
 
 fn str_at(v: &Value, ptr: &str) -> Option<String> {
@@ -125,23 +145,23 @@ fn u64_at(v: &Value, ptr: &str) -> Option<u64> {
 }
 
 fn entries(v: Option<&Value>) -> Vec<Entry> {
-    v.and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|it| {
-                    Some(Entry {
-                        value: it.get("value")?.as_str()?.to_owned(),
-                        description: it
-                            .get("description")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default()
-                            .to_owned(),
-                    })
-                })
-                .collect()
+    let Some(items) = v.and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    items
+        .iter()
+        .filter_map(|it| {
+            let value = it.as_str().or_else(|| it.get("value")?.as_str())?;
+            Some(Entry {
+                value: value.to_owned(),
+                description: it
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+            })
         })
-        .unwrap_or_default()
+        .collect()
 }
 
 fn live() -> Result<Live> {
@@ -171,21 +191,22 @@ fn live() -> Result<Live> {
 }
 
 fn details() -> Details {
-    let or_null = |r: Result<Value>| r.unwrap_or(Value::Null);
-    let settings = or_null(json(&["settings", "list"]));
-    let reg = or_null(json(&["registration", "show"]));
-    let switch = or_null(json(&["settings", "mode-switch-allowed"]));
-    let net = or_null(json(&["debug", "network"]));
-    let ips = or_null(json(&["tunnel", "ip", "list"]));
-    let hosts = or_null(json(&["tunnel", "host", "list"]));
-    let fallback = or_null(json(&["dns", "fallback", "list"]));
-    let dns = or_null(json(&["dns", "stats"]));
-    let ovr = or_null(json(&["override", "show"]));
+    let get = |args: &[&str]| json(args).unwrap_or(Value::Null);
+    let settings = get(&["settings", "list"]);
+    let reg = get(&["registration", "show"]);
+    let switch = get(&["settings", "mode-switch-allowed"]);
+    let net = get(&["debug", "network"]);
+    let ips = get(&["tunnel", "ip", "list"]);
+    let hosts = get(&["tunnel", "host", "list"]);
+    let fallback = get(&["dns", "fallback", "list"]);
+    let dns = get(&["dns", "stats"]);
+    let ovr = get(&["override", "show"]);
+    let ssids = get(&["trusted", "ssid", "list"]);
+    let s = settings.get("settings").unwrap_or(&Value::Null);
 
-    let iface = net
-        .get("v4_iface")
-        .filter(|v| !v.is_null())
-        .or_else(|| net.get("v6_iface").filter(|v| !v.is_null()))
+    let iface = ["v4_iface", "v6_iface"]
+        .iter()
+        .find_map(|k| net.get(k).filter(|v| !v.is_null()))
         .map(|i| NetIface {
             name: str_at(i, "/name").unwrap_or_else(|| "unknown".into()),
             kind: str_at(i, "/kind"),
@@ -194,15 +215,21 @@ fn details() -> Details {
             gateway: str_at(i, "/gateway"),
         });
 
+    let families = s.as_object().and_then(|m| {
+        m.iter()
+            .find(|(k, _)| k.contains("famil"))
+            .and_then(|(_, v)| v.as_str())
+            .map(str::to_lowercase)
+    });
+
     Details {
-        mode: str_at(&settings, "/settings/operation_mode"),
-        // Older clients lack the subcommand; assume allowed unless told otherwise.
+        mode: str_at(s, "/operation_mode"),
         mode_switch_allowed: switch
             .pointer("/allowed")
             .and_then(Value::as_bool)
             .unwrap_or(true),
-        switch_locked: bool_at(&settings, "/settings/switch_locked"),
-        always_on: bool_at(&settings, "/settings/always_on"),
+        switch_locked: bool_at(s, "/switch_locked"),
+        always_on: bool_at(s, "/always_on"),
         account_type: str_at(&reg, "/account/type"),
         organization: str_at(&reg, "/account/organization"),
         device_id: str_at(&reg, "/device_id").or_else(|| str_at(&reg, "/id")),
@@ -216,6 +243,11 @@ fn details() -> Details {
         dns_total: u64_at(&dns, "/total").unwrap_or(0),
         dns_success: u64_at(&dns, "/success").unwrap_or(0),
         override_active: bool_at(&ovr, "/set"),
+        protocol: str_at(s, "/warp_tunnel_protocol"),
+        families,
+        trusted_wifi: bool_at(s, "/disable_for_wifi"),
+        trusted_ethernet: bool_at(s, "/disable_for_ethernet"),
+        trusted_ssids: entries(Some(&ssids)).into_iter().map(|e| e.value).collect(),
     }
 }
 
@@ -225,14 +257,134 @@ pub fn poll(with_details: bool) -> Result<Poll> {
     Ok(Poll { live, details })
 }
 
+/// Blocks forever, calling `on_event` whenever warp-svc reports a status change.
+pub fn listen(on_event: impl Fn()) {
+    loop {
+        let child = Command::new("warp-cli")
+            .args(["--accept-tos", "-l", "status"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn();
+        if let Ok(mut child) = child {
+            if let Some(out) = child.stdout.take() {
+                for _ in BufReader::new(out).lines().map_while(Result::ok) {
+                    on_event();
+                }
+            }
+            let _ = child.wait();
+        }
+        std::thread::sleep(Duration::from_secs(5));
+    }
+}
+
 pub fn connect() -> Result<()> {
-    cli(&["connect"]).map(drop)
+    run(&["connect"])
 }
 
 pub fn disconnect() -> Result<()> {
-    cli(&["disconnect"]).map(drop)
+    run(&["disconnect"])
 }
 
 pub fn set_mode(mode: &str) -> Result<()> {
-    cli(&["mode", mode]).map(drop)
+    run(&["mode", mode])
+}
+
+/// IPs and CIDR ranges go to `tunnel ip`, everything else to `tunnel host`.
+pub fn is_ip_rule(value: &str) -> bool {
+    let (addr, prefix) = value.split_once('/').unwrap_or((value, "0"));
+    addr.parse::<IpAddr>().is_ok() && prefix.parse::<u8>().is_ok()
+}
+
+pub fn add_split(value: &str) -> Result<()> {
+    let kind = if is_ip_rule(value) { "ip" } else { "host" };
+    run(&["tunnel", kind, "add", value])
+}
+
+pub fn remove_split(value: &str) -> Result<()> {
+    let kind = if is_ip_rule(value) { "ip" } else { "host" };
+    run(&["tunnel", kind, "remove", value])
+}
+
+pub fn add_fallback(domain: &str) -> Result<()> {
+    run(&["dns", "fallback", "add", domain])
+}
+
+pub fn remove_fallback(domain: &str) -> Result<()> {
+    run(&["dns", "fallback", "remove", domain])
+}
+
+pub fn set_protocol(protocol: &str) -> Result<()> {
+    run(&["tunnel", "protocol", "set", protocol])
+}
+
+pub fn set_families(mode: &str) -> Result<()> {
+    run(&["dns", "families", mode])
+}
+
+pub fn set_trusted_wifi(on: bool) -> Result<()> {
+    run(&["trusted", "wifi", if on { "enable" } else { "disable" }])
+}
+
+pub fn set_trusted_ethernet(on: bool) -> Result<()> {
+    run(&["trusted", "ethernet", if on { "enable" } else { "disable" }])
+}
+
+pub fn add_trusted_ssid(ssid: &str) -> Result<()> {
+    run(&["trusted", "ssid", "add", ssid])
+}
+
+pub fn remove_trusted_ssid(ssid: &str) -> Result<()> {
+    run(&["trusted", "ssid", "remove", ssid])
+}
+
+/// Runs `debug speed-test` and flattens the numeric and text results.
+pub fn speed_test() -> Result<Vec<(String, String)>> {
+    let v = json(&["debug", "speed-test"])?;
+    let mut out = Vec::new();
+    flatten("", &v, &mut out);
+    if out.is_empty() {
+        bail!("speed test returned no results");
+    }
+    Ok(out)
+}
+
+fn flatten(prefix: &str, v: &Value, out: &mut Vec<(String, String)>) {
+    match v {
+        Value::Object(map) => {
+            for (k, v) in map {
+                let key = if prefix.is_empty() {
+                    k.clone()
+                } else {
+                    format!("{prefix} {k}")
+                };
+                flatten(&key, v, out);
+            }
+        }
+        Value::Number(n) => out.push((prefix.replace('_', " "), n.to_string())),
+        Value::String(s) => out.push((prefix.replace('_', " "), s.clone())),
+        Value::Bool(b) => out.push((prefix.replace('_', " "), b.to_string())),
+        Value::Array(_) | Value::Null => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classifies_split_rules() {
+        assert!(is_ip_rule("10.0.0.0/8"));
+        assert!(is_ip_rule("192.168.1.1"));
+        assert!(is_ip_rule("fe80::/10"));
+        assert!(!is_ip_rule("example.com"));
+        assert!(!is_ip_rule("10.0.0.0/x"));
+    }
+
+    #[test]
+    fn parses_string_and_object_entries() {
+        let v: Value = serde_json::json!(["a", {"value": "b", "description": "d"}]);
+        let e = entries(Some(&v));
+        assert_eq!(e[0].value, "a");
+        assert_eq!(e[1].description, "d");
+    }
 }
