@@ -1,15 +1,38 @@
-# Rat WARP
+# Rat WARP: a Cloudflare WARP GUI for Linux
 
-<img src="assets/logo.png" width="96" alt="Rat WARP logo">
+<img src="assets/logo.png" width="96" alt="Rat WARP logo, a pixel rat">
 
-[Cloudflare WARP](https://one.one.one.one/) for your Linux desktop. No terminal needed.
+**Rat WARP** is a free, open source desktop app for [Cloudflare WARP](https://one.one.one.one/)
+and 1.1.1.1 on Linux. It turns `warp-cli` into a window and a tray icon, so you can connect,
+pick a mode and change settings without the terminal. It also installs WARP for you.
 
-<img src="docs/home.png" width="300" alt="Home screen"> <img src="docs/settings.png" width="500" alt="Settings, DNS page">
+<img src="docs/home.png" width="288" alt="Rat WARP home screen, connected to Cloudflare WARP"> <img src="docs/settings.png" width="288" alt="Rat WARP settings, connection mode page"> <img src="docs/setup.png" width="288" alt="Rat WARP setup screen that installs Cloudflare WARP">
+
+[Download](https://github.com/ratbase/rat-warp/releases/latest) ·
+[Website](https://ratbase.github.io/rat-warp/) ·
+[Features](docs/features.md) ·
+[Report a problem](https://github.com/ratbase/rat-warp/issues)
+
+## Features
+
+- **One switch** to connect and disconnect, with live speed, latency, data center and exit IP.
+- **All seven modes**: WARP, WARP + DNS over HTTPS or TLS, Tunnel only, DNS only (1.1.1.1) and
+  Local proxy. Switch between MASQUE and WireGuard.
+- **Settings without commands**: split tunnel rules, Families filter (block malware or adult
+  sites), fallback domains and trusted Wi-Fi networks.
+- **Tray icon** with status, Connect, mode and filter menus. It stays in the tray when you close
+  the window, and it can start at login.
+- **Installs WARP for you** on Ubuntu, Debian, Mint, Fedora, RHEL, Rocky, AlmaLinux, Arch,
+  Manjaro and CachyOS, then starts the service and registers the device.
+- **Zero Trust ready**: join your team, and settings your organization locks show as locked.
+- **Speed test** and Cloudflare trace built in.
+- **Small and native**: one 12 MB AppImage written in Rust with GPUI. No Electron. Works on
+  Wayland and X11.
 
 ## Install
 
-Download the latest `Rat_WARP-<version>-x86_64.AppImage` from the
-[releases page](https://github.com/ratbase/rat-warp/releases), then run:
+Download `Rat_WARP-<version>-x86_64.AppImage` from the
+[latest release](https://github.com/ratbase/rat-warp/releases/latest), then run:
 
 ```sh
 chmod +x Rat_WARP-*-x86_64.AppImage && ./Rat_WARP-*-x86_64.AppImage
@@ -22,13 +45,36 @@ tar xf rat-warp-*-x86_64-linux.tar.gz
 cd rat-warp-*/ && ./install.sh   # add --autostart to start in the tray at login
 ```
 
-If the WARP client is not installed, Rat WARP opens a setup screen that installs it, starts the
-service and registers the device. You need Wayland or X11 and a GPU with Vulkan support.
+You need a 64-bit Linux with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later)
+and a GPU with Vulkan support. If the WARP client is not installed, Rat WARP shows a setup screen
+that installs it.
+
+## FAQ
+
+**How do I use Cloudflare WARP on Linux without the terminal?**
+Cloudflare's Linux client is mostly `warp-cli`. Open Rat WARP and turn on the switch. On first
+launch it asks you to accept Cloudflare's terms, then it installs and registers WARP if needed.
+
+**Is Rat WARP made by Cloudflare?**
+No. It is a community app that runs Cloudflare's official `warp-cli` and `warp-svc`. It sends
+nothing anywhere except to Cloudflare, through the official client.
+
+**Does it work with Cloudflare Zero Trust (Cloudflare One)?**
+Yes. Join your team from the setup screen. Settings that your organization controls show as
+locked.
+
+**Cloudflare's own app keeps popping up. How do I stop it?**
+The official package includes a tray app that opens its window every time WARP connects. Turn it
+off on the Account page in Rat WARP.
+
+**Is WARP a VPN?**
+WARP sends your traffic through Cloudflare's network, like a VPN, but it is built for privacy and
+speed, not to hide your location or let you pick a country.
 
 ## Docs
 
-- [Features](docs/features.md): what each screen does
-- [Development](docs/development.md): build, debug flags and code layout
+- [Features](docs/features.md): every screen, the tray and the setup steps
+- [Development](docs/development.md): build, AppImage, debug flags and code layout
 - [Pixel style](docs/pixel-style.md): how the dot graphics work
 
 ## License

@@ -24,6 +24,7 @@ for png in assets/icons/rat-warp-*.png; do
     install -Dm644 "$png" "$appdir/usr/share/icons/hicolor/${size}x${size}/apps/rat-warp.png"
 done
 install -Dm644 packaging/rat-warp.desktop "$appdir/usr/share/applications/rat-warp.desktop"
+install -Dm644 packaging/rat-warp.appdata.xml "$appdir/usr/share/metainfo/rat-warp.appdata.xml"
 cp packaging/rat-warp.desktop "$appdir/"
 cp assets/icons/rat-warp-256.png "$appdir/rat-warp.png"
 ln -s usr/bin/rat-warp "$appdir/AppRun"

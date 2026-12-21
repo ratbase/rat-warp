@@ -7,5 +7,5 @@ Exec=rat-warp
 Icon=rat-warp
 Terminal=false
 Categories=Network;Utility;
-Keywords=warp;cloudflare;vpn;1.1.1.1;zero trust;
+Keywords=warp;cloudflare;vpn;1.1.1.1;zero trust;cloudflare one;warp-cli;dns;
 StartupWMClass=rat-warp

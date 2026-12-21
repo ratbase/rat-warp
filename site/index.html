@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rat WARP: Cloudflare WARP GUI for Linux, free and open source</title>
+<meta name="description" content="Rat WARP is a free desktop app for Cloudflare WARP and 1.1.1.1 on Linux. Connect, switch modes, set split tunnel and DNS filters, and install WARP without the terminal.">
+<link rel="canonical" href="https://ratbase.github.io/rat-warp/">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Rat WARP">
+<meta property="og:title" content="Rat WARP: Cloudflare WARP GUI for Linux">
+<meta property="og:description" content="Connect to Cloudflare WARP, pick a mode and change settings on Linux without the terminal. Free, open source, one AppImage.">
+<meta property="og:url" content="https://ratbase.github.io/rat-warp/">
+<meta property="og:image" content="https://ratbase.github.io/rat-warp/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Rat WARP window showing Cloudflare WARP connected on Linux">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Rat WARP: Cloudflare WARP GUI for Linux">
+<meta name="twitter:description" content="Connect to Cloudflare WARP on Linux without the terminal. Free and open source.">
+<meta name="twitter:image" content="https://ratbase.github.io/rat-warp/og.png">
+<link rel="preload" href="fonts/Geist-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "name": "Rat WARP",
+      "alternateName": "rat-warp",
+      "description": "A free, open source desktop app for Cloudflare WARP and 1.1.1.1 on Linux. It wraps warp-cli in a window and a tray icon, and installs the WARP client for you.",
+      "applicationCategory": "UtilitiesApplication",
+      "applicationSubCategory": "VPN client",
+      "operatingSystem": "Linux",
+      "softwareVersion": "0.10.0",
+      "url": "https://ratbase.github.io/rat-warp/",
+      "downloadUrl": "https://github.com/ratbase/rat-warp/releases/latest",
+      "codeRepository": "https://github.com/ratbase/rat-warp",
+      "license": "https://opensource.org/licenses/MIT",
+      "image": "https://ratbase.github.io/rat-warp/og.png",
+      "screenshot": "https://ratbase.github.io/rat-warp/home.png",
+      "fileSize": "12MB",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "author": { "@type": "Organization", "name": "ratbase", "url": "https://github.com/ratbase" }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "How do I use Cloudflare WARP on Linux without the terminal?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Cloudflare's Linux client is mostly the warp-cli command. Download the Rat WARP AppImage, run it and turn on the switch. It installs and registers WARP if needed." }
+        },
+        {
+          "@type": "Question",
+          "name": "Is Rat WARP made by Cloudflare?",
+          "acceptedAnswer": { "@type": "Answer", "text": "No. Rat WARP is a community app. It runs Cloudflare's official warp-cli and warp-svc, and it is not affiliated with Cloudflare, Inc." }
+        },
+        {
+          "@type": "Question",
+          "name": "Does Rat WARP work with Cloudflare Zero Trust?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. Join your Zero Trust team from the setup screen. Settings that your organization controls show as locked." }
+        },
+        {
+          "@type": "Question",
+          "name": "Which Linux distributions does Rat WARP support?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Any 64-bit Linux with glibc 2.35 or newer and Vulkan, on Wayland or X11. It can install WARP on Ubuntu, Debian, Linux Mint, Fedora, RHEL, Rocky Linux, AlmaLinux, Arch, Manjaro and CachyOS." }
+        }
+      ]
+    }
+  ]
+}
+</script>
+<style>
+@font-face { font-family: Geist; src: url(fonts/Geist-Regular.ttf) format("truetype"); font-weight: 400; font-display: swap; }
+@font-face { font-family: Geist; src: url(fonts/Geist-SemiBold.ttf) format("truetype"); font-weight: 600; font-display: swap; }
+:root {
+  --bg: #0a0a0a; --surface: #111; --border: #1f1f1f; --border-strong: #2e2e2e;
+  --text: #ededed; --muted: #a1a1a1; --faint: #6e6e6e;
+  --orange: #f6821f; --blue: #056dff; --blue-hover: #1f7dff;
+}
+* { box-sizing: border-box; }
+html { color-scheme: dark; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 400 17px/1.6 Geist, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+  background-image: radial-gradient(#1c1c1c 1px, transparent 1px);
+  background-size: 24px 24px; background-attachment: fixed;
+}
+a { color: inherit; }
+main, footer { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+.hero { display: grid; grid-template-columns: 1.1fr 1fr; gap: 48px; align-items: center; padding: 88px 0 64px; }
+.hero img.logo { width: 200px; height: auto; display: block; margin-bottom: 28px; }
+h1 { font-size: clamp(40px, 6vw, 64px); line-height: 1.05; font-weight: 600; letter-spacing: -0.03em; margin: 0 0 16px; text-wrap: balance; }
+h1 span { color: var(--orange); display: block; font-size: 0.5em; letter-spacing: -0.01em; margin-top: 10px; }
+.lead { color: var(--muted); font-size: 19px; max-width: 34em; margin: 0 0 32px; text-wrap: pretty; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.btn {
+  display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 20px;
+  border-radius: 10px; font-weight: 600; font-size: 15px; text-decoration: none;
+  border: 1px solid var(--border-strong); background: var(--surface);
+  transition: background-color .15s, border-color .15s;
+}
+.btn:hover { background: #1a1a1a; border-color: #404040; }
+.btn.primary { background: var(--blue); border-color: #4a95ff; color: #fff; }
+.btn.primary:hover { background: var(--blue-hover); }
+.btn:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
+.note { color: var(--faint); font-size: 14px; margin-top: 14px; }
+.shot { justify-self: center; width: min(100%, 400px); height: auto; }
+h2 { font-size: 28px; font-weight: 600; letter-spacing: -0.02em; margin: 0 0 24px; }
+section { padding: 48px 0; border-top: 1px solid var(--border); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 16px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 20px 22px; }
+.card h3 { margin: 0 0 6px; font-size: 17px; font-weight: 600; }
+.card p { margin: 0; color: var(--muted); font-size: 15px; }
+.gallery { display: flex; gap: 16px; overflow-x: auto; padding-bottom: 8px; }
+.gallery img { width: 300px; height: auto; flex: none; }
+pre { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; overflow-x: auto; font: 14px/1.6 ui-monospace, "Geist Mono", monospace; }
+details { border-bottom: 1px solid var(--border); padding: 16px 0; }
+summary { cursor: pointer; font-weight: 600; }
+details p { color: var(--muted); margin: 10px 0 0; }
+footer { color: var(--faint); font-size: 14px; padding: 40px 24px 56px; border-top: 1px solid var(--border); }
+@media (max-width: 820px) {
+  .hero { grid-template-columns: 1fr; padding-top: 56px; }
+  .shot { width: min(100%, 340px); }
+}
+</style>
+</head>
+<body>
+<main>
+  <header class="hero">
+    <div>
+      <img class="logo" src="logo.svg" width="400" height="200" alt="Rat WARP logo, a rat drawn in orange dots">
+      <h1>Rat WARP <span>Cloudflare WARP GUI for Linux</span></h1>
+      <p class="lead">A free, open source desktop app for Cloudflare WARP and 1.1.1.1. Connect, pick a mode and change settings without <code>warp-cli</code>. It installs WARP for you too.</p>
+      <div class="actions">
+        <a class="btn primary" href="https://github.com/ratbase/rat-warp/releases/latest">Download AppImage</a>
+        <a class="btn" href="https://github.com/ratbase/rat-warp">Source on GitHub</a>
+      </div>
+      <p class="note">Version 0.10.0 · x86_64 · 12 MB · MIT license</p>
+    </div>
+    <img class="shot" src="home.png" width="576" height="870" alt="Rat WARP home screen with Cloudflare WARP connected, showing speed, latency and data center" fetchpriority="high">
+  </header>
+
+  <section aria-labelledby="features">
+    <h2 id="features">Everything WARP does, in one window</h2>
+    <div class="grid">
+      <div class="card"><h3>One switch</h3><p>Connect and disconnect. See live speed, latency, the data center and your exit IP.</p></div>
+      <div class="card"><h3>All seven modes</h3><p>WARP, WARP with DNS over HTTPS or TLS, Tunnel only, DNS only (1.1.1.1) and Local proxy. MASQUE or WireGuard.</p></div>
+      <div class="card"><h3>Settings without commands</h3><p>Split tunnel rules, the Families filter for malware and adult sites, fallback domains and trusted Wi-Fi.</p></div>
+      <div class="card"><h3>Tray icon</h3><p>Status, Connect, mode and filter menus. Closes to the tray and can start at login.</p></div>
+      <div class="card"><h3>Installs WARP for you</h3><p>Ubuntu, Debian, Mint, Fedora, RHEL, Rocky, AlmaLinux, Arch, Manjaro and CachyOS. No guide to follow.</p></div>
+      <div class="card"><h3>Zero Trust ready</h3><p>Join your Cloudflare One team. Settings your organization locks show as locked.</p></div>
+      <div class="card"><h3>Speed test</h3><p>Measure your speed through WARP and see what Cloudflare's trace reports.</p></div>
+      <div class="card"><h3>Small and native</h3><p>Written in Rust with GPUI. No Electron. Runs on Wayland and X11.</p></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="screens">
+    <h2 id="screens">Screenshots</h2>
+    <div class="gallery">
+      <img src="home.png" width="576" height="870" loading="lazy" alt="Home screen: WARP connected with speed and latency">
+      <img src="settings.png" width="576" height="870" loading="lazy" alt="Settings: choose the WARP connection mode">
+      <img src="setup.png" width="576" height="870" loading="lazy" alt="Setup: install the Cloudflare WARP client in three steps">
+    </div>
+  </section>
+
+  <section aria-labelledby="install">
+    <h2 id="install">Install Cloudflare WARP on Linux</h2>
+    <p>Download the AppImage from the <a href="https://github.com/ratbase/rat-warp/releases/latest">latest release</a> and run it:</p>
+    <pre><code>chmod +x Rat_WARP-*-x86_64.AppImage
+./Rat_WARP-*-x86_64.AppImage</code></pre>
+    <p>If WARP is not installed yet, Rat WARP shows a setup screen that installs the official client, starts the service and registers your device. You need a 64-bit Linux with glibc 2.35 or newer and a GPU with Vulkan support.</p>
+  </section>
+
+  <section aria-labelledby="faq">
+    <h2 id="faq">Questions</h2>
+    <details><summary>How do I use Cloudflare WARP on Linux without the terminal?</summary><p>Cloudflare's Linux client is mostly the <code>warp-cli</code> command. Download the Rat WARP AppImage, run it and turn on the switch. It installs and registers WARP if needed.</p></details>
+    <details><summary>Is Rat WARP made by Cloudflare?</summary><p>No. Rat WARP is a community app. It runs Cloudflare's official <code>warp-cli</code> and <code>warp-svc</code>, and it is not affiliated with Cloudflare, Inc.</p></details>
+    <details><summary>Does Rat WARP work with Cloudflare Zero Trust?</summary><p>Yes. Join your Zero Trust team from the setup screen. Settings that your organization controls show as locked.</p></details>
+    <details><summary>Which Linux distributions does Rat WARP support?</summary><p>Any 64-bit Linux with glibc 2.35 or newer and Vulkan, on Wayland or X11. It can install WARP on Ubuntu, Debian, Linux Mint, Fedora, RHEL, Rocky Linux, AlmaLinux, Arch, Manjaro and CachyOS.</p></details>
+  </section>
+</main>
+<footer>
+  <p>Rat WARP is MIT licensed and not affiliated with Cloudflare, Inc. "Cloudflare" and "WARP" are trademarks of Cloudflare, Inc. Fonts: Geist (SIL Open Font License).</p>
+  <p><a href="https://github.com/ratbase/rat-warp">GitHub</a> · <a href="https://github.com/ratbase/rat-warp/issues">Report a problem</a> · <a href="https://github.com/ratbase/rat-warp/blob/master/docs/features.md">Features</a></p>
+</footer>
+</body>
+</html>

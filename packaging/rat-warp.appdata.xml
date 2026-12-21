@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>rat-warp</id>
+  <name>Rat WARP</name>
+  <summary>Cloudflare WARP GUI for Linux</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.ratbase">
+    <name>ratbase</name>
+  </developer>
+  <description>
+    <p>
+      Rat WARP is a desktop app for Cloudflare WARP and 1.1.1.1. It turns warp-cli into a window
+      and a tray icon, so you can connect, pick a mode and change settings without the terminal.
+    </p>
+    <ul>
+      <li>Connect and disconnect with one switch, with live speed and latency</li>
+      <li>All seven WARP modes, MASQUE or WireGuard</li>
+      <li>Split tunnel rules, the Families filter, fallback domains and trusted Wi-Fi</li>
+      <li>Installs the official WARP client on Ubuntu, Debian, Fedora, RHEL and Arch</li>
+      <li>Works with Cloudflare Zero Trust</li>
+    </ul>
+    <p>Rat WARP is not affiliated with Cloudflare, Inc.</p>
+  </description>
+  <launchable type="desktop-id">rat-warp.desktop</launchable>
+  <url type="homepage">https://ratbase.github.io/rat-warp/</url>
+  <url type="bugtracker">https://github.com/ratbase/rat-warp/issues</url>
+  <url type="vcs-browser">https://github.com/ratbase/rat-warp</url>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://ratbase.github.io/rat-warp/home.png</image>
+      <caption>Home screen with WARP connected</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://ratbase.github.io/rat-warp/settings.png</image>
+      <caption>Choose the connection mode</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://ratbase.github.io/rat-warp/setup.png</image>
+      <caption>Install WARP in three steps</caption>
+    </screenshot>
+  </screenshots>
+  <keywords>
+    <keyword>Cloudflare</keyword>
+    <keyword>WARP</keyword>
+    <keyword>VPN</keyword>
+    <keyword>1.1.1.1</keyword>
+    <keyword>Zero Trust</keyword>
+  </keywords>
+  <categories>
+    <category>Network</category>
+  </categories>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.10.0" date="2026-12-21"/>
+  </releases>
+</component>

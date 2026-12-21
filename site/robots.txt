@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://ratbase.github.io/rat-warp/sitemap.xml

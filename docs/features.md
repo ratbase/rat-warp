@@ -34,11 +34,15 @@ dimmed. Rat WARP hides the other settings that your organization controls.
 | Account | See the plan and organization. Copy the device ID and public key. Stop the Cloudflare One app from opening on every connect. |
 | About | A short intro, the version, and links to the source code and issues. |
 
+The Families filter has three options: Off, Malware (blocks harmful sites through 1.1.1.2) and
+Strict (also blocks adult sites, through 1.1.1.3). WARP reconnects for a moment when it changes.
+
 ## Tray and notifications
 
 The tray menu shows the status, the mode and the latency. From it you can connect or disconnect,
 pick a mode or a Families filter, open the window or go straight to settings. Options the
-organization locks are greyed out. When you close the window, Rat WARP stays in the tray. If WARP disconnects or reconnects without your action, you get a notification.
+organization locks are greyed out. When you close the window, Rat WARP stays in the tray. If WARP
+disconnects or reconnects without your action, you get a notification.
 
 ## Cloudflare One app
 
