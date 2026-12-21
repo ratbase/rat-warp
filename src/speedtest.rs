@@ -1,5 +1,5 @@
-//! Speed test and connection check against Cloudflare's public endpoints, using `curl`.
-//! Traffic follows the system route, so while WARP is on it measures the tunnel.
+//! Speed test and connection trace against Cloudflare's public endpoints, using `curl`.
+//! Traffic follows the system route, so while WARP is on this measures the tunnel.
 
 use anyhow::{Context as _, Result, bail};
 use std::io::Write as _;
@@ -12,8 +12,74 @@ const LATENCY_SAMPLES: usize = 7;
 const DOWNLOAD_BYTES: usize = 25_000_000;
 const UPLOAD_BYTES: usize = 8_000_000;
 
-/// What Cloudflare's edge sees: `warp=on|plus|off`, `colo`, `ip`, `loc` and more.
+/// Trace fields worth showing. The rest is noise for a person.
+pub const TRACE_KEYS: [&str; 7] = ["warp", "colo", "loc", "ip", "gateway", "http", "tls"];
+
+/// What Cloudflare's edge sees, as `key=value` pairs.
 pub type Trace = Vec<(String, String)>;
+
+pub struct Speed {
+    pub latency_ms: f64,
+    pub down_bps: f64,
+    pub up_bps: f64,
+}
+
+impl Speed {
+    pub fn latency(&self) -> String {
+        format!("{:.0} ms", self.latency_ms)
+    }
+
+    pub fn down(&self) -> String {
+        mbps(self.down_bps)
+    }
+
+    pub fn up(&self) -> String {
+        mbps(self.up_bps)
+    }
+
+    /// Plain-text summary for the clipboard.
+    pub fn report(&self, trace: &Trace) -> String {
+        let mut out = format!(
+            "Latency: {}\nDownload: {}\nUpload: {}\n",
+            self.latency(),
+            self.down(),
+            self.up()
+        );
+        for key in TRACE_KEYS {
+            if let Some(v) = get(trace, key) {
+                out += &format!("{key}: {v}\n");
+            }
+        }
+        out
+    }
+}
+
+pub fn run() -> Result<Speed> {
+    Ok(Speed {
+        latency_ms: latency_ms()?,
+        down_bps: transfer(
+            &[&format!("{DOWN_URL}?bytes={DOWNLOAD_BYTES}")],
+            "speed_download",
+            None,
+        )?,
+        up_bps: transfer(
+            &["--data-binary", "@-", UP_URL],
+            "speed_upload",
+            Some(&vec![0; UPLOAD_BYTES]),
+        )?,
+    })
+}
+
+pub fn trace() -> Result<Trace> {
+    Ok(parse_trace(&curl(&[TRACE_URL], None)?))
+}
+
+pub fn get<'a>(trace: &'a Trace, key: &str) -> Option<&'a str> {
+    trace
+        .iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.as_str())
+}
 
 fn curl(args: &[&str], stdin: Option<&[u8]>) -> Result<String> {
     let mut child = Command::new("curl")
@@ -38,28 +104,10 @@ fn curl(args: &[&str], stdin: Option<&[u8]>) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-pub fn trace() -> Result<Trace> {
-    Ok(parse_trace(&curl(&[TRACE_URL], None)?))
-}
-
-fn parse_trace(body: &str) -> Trace {
-    body.lines()
-        .filter_map(|l| l.split_once('='))
-        .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect()
-}
-
-pub fn trace_get<'a>(trace: &'a Trace, key: &str) -> Option<&'a str> {
-    trace
-        .iter()
-        .find(|(k, _)| k == key)
-        .map(|(_, v)| v.as_str())
-}
-
-/// Median time to first byte of an empty response, in milliseconds.
-pub fn latency_ms() -> Result<f64> {
+/// Median time to first byte of an empty response.
+fn latency_ms() -> Result<f64> {
     let url = format!("{DOWN_URL}?bytes=0");
-    let mut samples = Vec::with_capacity(LATENCY_SAMPLES);
+    let mut samples = Vec::new();
     for _ in 0..LATENCY_SAMPLES {
         let out = curl(
             &[
@@ -71,84 +119,41 @@ pub fn latency_ms() -> Result<f64> {
             ],
             None,
         )?;
-        let mut parts = out.split_whitespace().filter_map(|v| v.parse::<f64>().ok());
-        if let (Some(pre), Some(start)) = (parts.next(), parts.next()) {
+        if let Some((pre, start)) = out.split_once(' ')
+            && let (Ok(pre), Ok(start)) = (pre.parse::<f64>(), start.trim().parse::<f64>())
+        {
             samples.push((start - pre) * 1000.0);
         }
     }
     median(&mut samples).context("no latency samples")
 }
 
+/// Runs one transfer and returns curl's measured speed in bits per second.
+fn transfer(args: &[&str], metric: &str, body: Option<&[u8]>) -> Result<f64> {
+    let format = format!("%{{{metric}}}");
+    let mut full = vec!["-o", "/dev/null", "-w", &format];
+    full.extend_from_slice(args);
+    let bytes_per_sec: f64 = curl(&full, body)?
+        .trim()
+        .parse()
+        .context("unexpected curl output")?;
+    Ok(bytes_per_sec * 8.0)
+}
+
+fn parse_trace(body: &str) -> Trace {
+    body.lines()
+        .filter_map(|l| l.split_once('='))
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+
 fn median(v: &mut [f64]) -> Option<f64> {
-    if v.is_empty() {
-        return None;
-    }
     v.sort_by(f64::total_cmp);
-    Some(v[v.len() / 2])
+    v.get(v.len() / 2).copied()
 }
 
-/// Download speed in bits per second.
-pub fn download_bps() -> Result<f64> {
-    let url = format!("{DOWN_URL}?bytes={DOWNLOAD_BYTES}");
-    let out = curl(&["-o", "/dev/null", "-w", "%{speed_download}", &url], None)?;
-    Ok(out
-        .trim()
-        .parse::<f64>()
-        .context("unexpected curl output")?
-        * 8.0)
-}
-
-/// Upload speed in bits per second.
-pub fn upload_bps() -> Result<f64> {
-    let data = vec![0u8; UPLOAD_BYTES];
-    let out = curl(
-        &[
-            "-o",
-            "/dev/null",
-            "-w",
-            "%{speed_upload}",
-            "--data-binary",
-            "@-",
-            UP_URL,
-        ],
-        Some(&data),
-    )?;
-    Ok(out
-        .trim()
-        .parse::<f64>()
-        .context("unexpected curl output")?
-        * 8.0)
-}
-
-pub fn mbps(bps: f64) -> String {
+fn mbps(bps: f64) -> String {
     format!("{:.1} Mbps", bps / 1_000_000.0)
-}
-
-/// Cloudflare's own `warp-dex` speed tool needs `libpcap.so.0.8`, which Arch names `libpcap.so.1`.
-pub fn warp_dex_missing_lib() -> Option<String> {
-    let out = Command::new("ldd").arg("/usr/bin/warp-dex").output().ok()?;
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .find(|l| l.contains("not found"))
-        .and_then(|l| l.split_whitespace().next())
-        .map(str::to_owned)
-}
-
-/// Points the missing libpcap name at the installed one. Runs through pkexec.
-pub fn fix_warp_dex() -> Result<()> {
-    let target = ["/usr/lib/libpcap.so.1", "/usr/lib64/libpcap.so.1"]
-        .into_iter()
-        .find(|p| std::path::Path::new(p).exists())
-        .context("libpcap is not installed. Install the libpcap package first.")?;
-    let link = target.replace("libpcap.so.1", "libpcap.so.0.8");
-    let status = Command::new("pkexec")
-        .args(["ln", "-sf", target, &link])
-        .status()?;
-    match status.code() {
-        Some(0) => Ok(()),
-        Some(126) => bail!("Authentication was cancelled."),
-        _ => bail!("Could not create {link}"),
-    }
 }
 
 #[cfg(test)]
@@ -158,9 +163,8 @@ mod tests {
     #[test]
     fn parses_trace() {
         let t = parse_trace("ip=1.2.3.4\ncolo=HKG\nwarp=plus\n");
-        assert_eq!(trace_get(&t, "colo"), Some("HKG"));
-        assert_eq!(trace_get(&t, "warp"), Some("plus"));
-        assert_eq!(trace_get(&t, "nope"), None);
+        assert_eq!(get(&t, "colo"), Some("HKG"));
+        assert_eq!(get(&t, "nope"), None);
     }
 
     #[test]

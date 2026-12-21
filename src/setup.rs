@@ -1,6 +1,7 @@
 //! First-run setup: install the official client, start its service, register the device.
 //! Root steps go through `pkexec`, so the desktop's polkit agent shows the password prompt.
 
+use crate::warp;
 use anyhow::{Context as _, Result, bail};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -90,13 +91,7 @@ fn succeeds(cmd: &str, args: &[&str]) -> bool {
 pub fn detect() -> Setup {
     let installed = on_path("warp-cli");
     let service_running = installed && succeeds("systemctl", &["is-active", "--quiet", "warp-svc"]);
-    let registered = service_running
-        && Command::new("warp-cli")
-            .args(["--accept-tos", "-j", "registration", "show"])
-            .output()
-            .is_ok_and(|o| {
-                o.status.success() && !String::from_utf8_lossy(&o.stdout).contains("\"error\"")
-            });
+    let registered = service_running && warp::json(&["registration", "show"]).is_ok();
     Setup {
         distro: distro(),
         installed,
@@ -160,23 +155,13 @@ pub fn start_service() -> Result<()> {
 
 /// Consumer registration, or a Zero Trust enrollment that opens the browser to sign in.
 pub fn register(team: Option<&str>) -> Result<()> {
-    let mut args = vec!["--accept-tos", "registration", "new"];
+    let mut args = vec!["registration", "new"];
     args.extend(team);
-    let out = Command::new("warp-cli").args(&args).output()?;
-    if !out.status.success() {
-        bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
-    }
-    Ok(())
+    warp::run(&args)
 }
 
 pub fn delete_registration() -> Result<()> {
-    let out = Command::new("warp-cli")
-        .args(["--accept-tos", "registration", "delete"])
-        .output()?;
-    if !out.status.success() {
-        bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
-    }
-    Ok(())
+    warp::run(&["registration", "delete"])
 }
 
 /// Opens the user's terminal running `sh -c cmd`, without waiting for it.
@@ -208,7 +193,7 @@ fn open_terminal(cmd: &str) -> Result<()> {
         if name == "wezterm" {
             c.arg("start");
         }
-        if DASH_DASH.contains(&name) || name == "wezterm" {
+        if DASH_DASH.contains(&name) {
             c.arg("--");
         } else if !BARE.contains(&name) {
             c.arg("-e");

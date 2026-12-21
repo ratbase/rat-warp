@@ -51,8 +51,8 @@ next to a heading. Settings that your Zero Trust organization controls are hidde
 
 Cloudflare's speed test runs through `warp-dex`, which links against `libpcap.so.0.8`. Arch-based
 distributions ship that library as `libpcap.so.1`, so the command always fails with "Speed test
-failed for all interfaces". Rat WARP runs its own test instead. If it detects the missing library,
-the Diagnostics page offers a **Fix** button that creates the link through `pkexec`:
+failed for all interfaces". Rat WARP runs its own test instead. To make Cloudflare's tool work too, link
+the library under the name it expects:
 
 ```sh
 sudo ln -sf /usr/lib/libpcap.so.1 /usr/lib/libpcap.so.0.8

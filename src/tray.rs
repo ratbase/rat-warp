@@ -43,7 +43,7 @@ impl ksni::Tray for RatTray {
 
     fn tool_tip(&self) -> ksni::ToolTip {
         ksni::ToolTip {
-            title: format!("Rat WARP · {}", self.status.label),
+            title: ksni::Tray::title(self),
             ..Default::default()
         }
     }
@@ -60,7 +60,7 @@ impl ksni::Tray for RatTray {
         };
         vec![
             StandardItem {
-                label: format!("Rat WARP · {}", self.status.label),
+                label: ksni::Tray::title(self),
                 enabled: false,
                 ..Default::default()
             }

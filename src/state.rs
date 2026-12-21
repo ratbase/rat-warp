@@ -1,7 +1,7 @@
 //! App-wide WARP state. Outlives the window so the tray keeps working when it is closed.
 
 use crate::setup::{self, Setup};
-use crate::speedtest::{self, Trace};
+use crate::speedtest::{self, Speed, Trace};
 use crate::tray::{TrayHandle, TrayStatus};
 use crate::warp::{self, Details, Live};
 use gpui::{Context, SharedString, SystemNotification, Task};
@@ -9,11 +9,10 @@ use std::time::{Duration, Instant};
 
 const TICK: Duration = Duration::from_secs(1);
 const DETAILS_EVERY: u32 = 10;
-const TRACE_EVERY: u32 = 60;
 const IDLE_POLL_EVERY: u32 = 5;
-/// Status changes this soon after a user action are expected, not worth a notification.
 const SETUP_RECHECK_PENDING: Duration = Duration::from_secs(3);
 const SETUP_RECHECK_DONE: Duration = Duration::from_secs(30);
+/// Status changes this soon after a user action are expected, not worth a notification.
 const QUIET_AFTER_ACTION: Duration = Duration::from_secs(20);
 
 #[derive(Default)]
@@ -36,45 +35,12 @@ impl Throughput {
 }
 
 #[derive(Default)]
-pub struct SpeedTest {
-    pub stage: Option<&'static str>,
-    pub latency_ms: Option<f64>,
-    pub down_bps: Option<f64>,
-    pub up_bps: Option<f64>,
-    pub error: Option<SharedString>,
-}
-
-impl SpeedTest {
-    pub fn running(&self) -> bool {
-        self.stage.is_some()
-    }
-
-    pub fn has_results(&self) -> bool {
-        self.latency_ms.is_some() || self.error.is_some()
-    }
-
-    /// Plain-text report for the clipboard.
-    pub fn report(&self, trace: Option<&Trace>) -> String {
-        let mut out = String::from("Rat WARP speed test\n");
-        let fmt = |v: Option<f64>, f: fn(f64) -> String| v.map_or("–".into(), f);
-        out += &format!(
-            "Latency:  {}\n",
-            fmt(self.latency_ms, |ms| format!("{ms:.0} ms"))
-        );
-        out += &format!("Download: {}\n", fmt(self.down_bps, speedtest::mbps));
-        out += &format!("Upload:   {}\n", fmt(self.up_bps, speedtest::mbps));
-        if let Some(err) = &self.error {
-            out += &format!("Error:    {err}\n");
-        }
-        if let Some(trace) = trace {
-            for key in ["colo", "loc", "ip", "warp", "gateway", "http", "tls"] {
-                if let Some(v) = speedtest::trace_get(trace, key) {
-                    out += &format!("{key}: {v}\n");
-                }
-            }
-        }
-        out
-    }
+pub enum SpeedTest {
+    #[default]
+    Idle,
+    Running,
+    Done(Speed),
+    Failed(SharedString),
 }
 
 pub struct WarpState {
@@ -87,10 +53,7 @@ pub struct WarpState {
     pub error: Option<SharedString>,
     pub speed: SpeedTest,
     pub setup: Option<Setup>,
-    pub setup_busy: bool,
-    pub trace: Option<Trace>,
-    /// Shared library Cloudflare's `warp-dex` cannot load, if any.
-    pub warp_dex_missing: Option<String>,
+    pub trace: Trace,
     last_action: Option<Instant>,
     tray: Option<TrayHandle>,
     _tasks: Vec<Task<()>>,
@@ -111,15 +74,18 @@ impl WarpState {
                     continue;
                 }
                 let full = tick.is_multiple_of(DETAILS_EVERY);
-                if connected && tick.is_multiple_of(TRACE_EVERY) {
-                    this.update(cx, |s, cx| s.refresh_trace(cx)).ok();
-                }
                 if connected || full || tick.is_multiple_of(IDLE_POLL_EVERY) {
                     let res = cx
                         .background_executor()
                         .spawn(async move { warp::poll(full) })
                         .await;
-                    if this.update(cx, |s, cx| s.apply(res, cx)).is_err() {
+                    if this
+                        .update(cx, |s, cx| {
+                            s.apply(res, cx);
+                            cx.notify();
+                        })
+                        .is_err()
+                    {
                         break;
                     }
                 }
@@ -143,7 +109,13 @@ impl WarpState {
                     .background_executor()
                     .spawn(async { warp::poll(true) })
                     .await;
-                if this.update(cx, |s, cx| s.apply(res, cx)).is_err() {
+                if this
+                    .update(cx, |s, cx| {
+                        s.apply(res, cx);
+                        cx.notify();
+                    })
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -156,7 +128,13 @@ impl WarpState {
                     .spawn(async { detect_setup() })
                     .await;
                 let done = setup.complete();
-                if this.update(cx, |s, cx| s.set_setup(setup, cx)).is_err() {
+                if this
+                    .update(cx, |s, cx| {
+                        s.set_setup(setup, cx);
+                        cx.notify();
+                    })
+                    .is_err()
+                {
                     break;
                 }
                 let wait = if done {
@@ -177,9 +155,7 @@ impl WarpState {
             error: None,
             speed: SpeedTest::default(),
             setup: None,
-            setup_busy: false,
-            trace: None,
-            warp_dex_missing: None,
+            trace: Trace::new(),
             last_action: None,
             tray,
             _tasks: vec![ticker, listener, setup_watch],
@@ -201,57 +177,80 @@ impl WarpState {
     }
 
     fn set_setup(&mut self, setup: Setup, cx: &mut Context<Self>) {
-        if self.setup.as_ref() != Some(&setup) {
-            if setup.complete() {
-                self.error = None;
-                self.refresh(cx);
-                self.refresh_trace(cx);
-            }
-            self.setup = Some(setup);
-            cx.notify();
-        }
-    }
-
-    /// Full poll right away, for when warp-cli just became usable.
-    fn refresh(&mut self, cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async { warp::poll(true) })
-                .await;
-            this.update(cx, |s, cx| s.apply(res, cx)).ok();
-        })
-        .detach();
-    }
-
-    /// Runs a setup step, then re-detects which steps are done.
-    pub fn run_setup(
-        &mut self,
-        action: impl FnOnce() -> anyhow::Result<()> + Send + 'static,
-        cx: &mut Context<Self>,
-    ) {
-        if self.setup_busy {
+        if self.setup.as_ref() == Some(&setup) {
             return;
         }
-        self.setup_busy = true;
-        self.error = None;
-        cx.notify();
+        if setup.complete() {
+            self.error = None;
+            Self::background(cx, || warp::poll(true), |s, res, cx| s.apply(res, cx));
+            self.refresh_trace(cx);
+        }
+        self.setup = Some(setup);
+    }
+
+    /// Runs `work` off the UI thread, then hands its result to `done` on the UI thread.
+    fn background<T: Send + 'static>(
+        cx: &mut Context<Self>,
+        work: impl FnOnce() -> T + Send + 'static,
+        done: impl FnOnce(&mut Self, T, &mut Context<Self>) + 'static,
+    ) {
         cx.spawn(async move |this, cx| {
-            let (acted, setup) = cx
-                .background_executor()
-                .spawn(async move { (action(), detect_setup()) })
-                .await;
+            let out = cx.background_executor().spawn(async move { work() }).await;
             this.update(cx, |s, cx| {
-                s.setup_busy = false;
-                s.set_setup(setup, cx);
-                if let Err(err) = acted {
-                    s.error = Some(format!("{err:#}").into());
-                }
+                done(s, out, cx);
                 cx.notify();
             })
             .ok();
         })
         .detach();
+    }
+
+    /// Runs a warp-cli or setup action, then re-checks setup and status.
+    pub fn run(
+        &mut self,
+        action: impl FnOnce() -> anyhow::Result<()> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        self.error = None;
+        self.last_action = Some(Instant::now());
+        cx.notify();
+        Self::background(
+            cx,
+            move || {
+                let acted = action();
+                let setup = detect_setup();
+                let polled = setup.complete().then(|| warp::poll(true));
+                (acted, setup, polled)
+            },
+            |s, (acted, setup, polled), cx| {
+                s.busy = false;
+                s.pending_on = None;
+                s.set_setup(setup, cx);
+                if let Some(polled) = polled {
+                    s.apply(polled, cx);
+                }
+                if let Err(err) = acted {
+                    s.error = Some(err_text(err));
+                }
+            },
+        );
+    }
+
+    pub fn toggle(&mut self, cx: &mut Context<Self>) {
+        let target = !self.is_on();
+        self.pending_on = Some(target);
+        self.run(
+            if target {
+                warp::connect
+            } else {
+                warp::disconnect
+            },
+            cx,
+        );
     }
 
     pub fn org_label(&self) -> String {
@@ -261,12 +260,33 @@ impl WarpState {
             .unwrap_or_else(|| "your organization".into())
     }
 
+    pub fn refresh_trace(&mut self, cx: &mut Context<Self>) {
+        Self::background(cx, speedtest::trace, |s, res, _| {
+            if let Ok(trace) = res {
+                s.trace = trace;
+            }
+        });
+    }
+
+    pub fn speed_test(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.speed, SpeedTest::Running) {
+            return;
+        }
+        self.speed = SpeedTest::Running;
+        self.refresh_trace(cx);
+        Self::background(cx, speedtest::run, |s, res, _| {
+            s.speed = match res {
+                Ok(speed) => SpeedTest::Done(speed),
+                Err(err) => SpeedTest::Failed(err_text(err)),
+            };
+        });
+    }
+
     fn apply(&mut self, res: anyhow::Result<warp::Poll>, cx: &mut Context<Self>) {
         let p = match res {
             Ok(p) => p,
             Err(err) => {
-                self.error = Some(format!("{err:#}").into());
-                cx.notify();
+                self.error = Some(err_text(err));
                 return;
             }
         };
@@ -279,10 +299,10 @@ impl WarpState {
         }
         let was = self.live.as_ref().map(Live::connected);
         let now = p.live.connected();
-        let quiet = self
-            .last_action
-            .is_some_and(|t| t.elapsed() < QUIET_AFTER_ACTION);
         if was.is_some_and(|was| was != now) {
+            let quiet = self
+                .last_action
+                .is_some_and(|t| t.elapsed() < QUIET_AFTER_ACTION);
             if !quiet {
                 self.notify_change(now, &p.live, cx);
             }
@@ -293,7 +313,6 @@ impl WarpState {
             self.details = Some(d);
         }
         self.sync_tray(cx);
-        cx.notify();
     }
 
     fn notify_change(&self, connected: bool, live: &Live, cx: &mut Context<Self>) {
@@ -331,150 +350,10 @@ impl WarpState {
             .spawn(async move { tray.set_status(status) })
             .detach();
     }
+}
 
-    /// Runs a warp-cli action off the UI thread, then refreshes everything.
-    pub fn run(
-        &mut self,
-        action: impl FnOnce() -> anyhow::Result<()> + Send + 'static,
-        cx: &mut Context<Self>,
-    ) {
-        if self.busy {
-            return;
-        }
-        self.busy = true;
-        self.error = None;
-        self.last_action = Some(Instant::now());
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            let (acted, polled) = cx
-                .background_executor()
-                .spawn(async move { (action(), warp::poll(true)) })
-                .await;
-            this.update(cx, |s, cx| {
-                s.busy = false;
-                s.pending_on = None;
-                s.apply(polled, cx);
-                if let Err(err) = acted {
-                    s.error = Some(format!("{err:#}").into());
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    pub fn toggle(&mut self, cx: &mut Context<Self>) {
-        let target = !self.is_on();
-        self.pending_on = Some(target);
-        if target {
-            self.run(warp::connect, cx);
-        } else {
-            self.run(warp::disconnect, cx);
-        }
-    }
-
-    pub fn refresh_trace(&mut self, cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            let trace = cx
-                .background_executor()
-                .spawn(async { speedtest::trace() })
-                .await;
-            this.update(cx, |s, cx| {
-                if let Ok(t) = trace {
-                    s.trace = Some(t);
-                    cx.notify();
-                }
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    pub fn check_warp_dex(&mut self, cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            let missing = cx
-                .background_executor()
-                .spawn(async { speedtest::warp_dex_missing_lib() })
-                .await;
-            this.update(cx, |s, cx| {
-                s.warp_dex_missing = missing;
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    pub fn fix_warp_dex(&mut self, cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            let res = cx
-                .background_executor()
-                .spawn(async { speedtest::fix_warp_dex() })
-                .await;
-            this.update(cx, |s, cx| {
-                if let Err(err) = res {
-                    s.error = Some(format!("{err:#}").into());
-                }
-                s.check_warp_dex(cx);
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    /// Latency, download, then upload, publishing each result as soon as it lands.
-    pub fn speed_test(&mut self, cx: &mut Context<Self>) {
-        if self.speed.running() {
-            return;
-        }
-        self.speed = SpeedTest {
-            stage: Some("Measuring latency…"),
-            ..Default::default()
-        };
-        self.refresh_trace(cx);
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            macro_rules! stage {
-                ($run:expr, $field:ident, $next:expr) => {{
-                    let res = cx.background_executor().spawn(async { $run }).await;
-                    let ok = this
-                        .update(cx, |s, cx| {
-                            let ok = match res {
-                                Ok(v) => {
-                                    s.speed.$field = Some(v);
-                                    s.speed.stage = $next;
-                                    true
-                                }
-                                Err(err) => {
-                                    s.speed.error = Some(format!("{err:#}").into());
-                                    s.speed.stage = None;
-                                    false
-                                }
-                            };
-                            cx.notify();
-                            ok
-                        })
-                        .unwrap_or(false);
-                    if !ok {
-                        return;
-                    }
-                }};
-            }
-            stage!(
-                speedtest::latency_ms(),
-                latency_ms,
-                Some("Measuring download…")
-            );
-            stage!(
-                speedtest::download_bps(),
-                down_bps,
-                Some("Measuring upload…")
-            );
-            stage!(speedtest::upload_bps(), up_bps, None);
-        })
-        .detach();
-    }
+fn err_text(err: anyhow::Error) -> SharedString {
+    format!("{err:#}").into()
 }
 
 /// `RAT_WARP_PREVIEW_SETUP=1` pretends nothing is installed, to preview the setup screen.

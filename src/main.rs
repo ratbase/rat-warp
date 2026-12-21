@@ -52,7 +52,6 @@ fn main() {
         let has_tray = tray.is_some();
         let (handle, commands) = tray.unzip();
         let state = cx.new(|cx| WarpState::new(handle, cx));
-        state.update(cx, |s, cx| s.check_warp_dex(cx));
 
         if let Some(commands) = commands {
             let state = state.clone();

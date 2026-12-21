@@ -35,13 +35,9 @@ impl Live {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tunnel {
-    pub endpoint: Option<String>,
-    pub protocol: Option<String>,
     pub latency_ms: Option<u64>,
-    pub loss: Option<f64>,
     pub bytes_sent: u64,
     pub bytes_received: u64,
-    pub secs_since_handshake: Option<u64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -112,11 +108,11 @@ fn cli(args: &[&str]) -> Result<String> {
     Ok(stdout)
 }
 
-fn run(args: &[&str]) -> Result<()> {
+pub fn run(args: &[&str]) -> Result<()> {
     cli(args).map(drop)
 }
 
-fn json(args: &[&str]) -> Result<Value> {
+pub fn json(args: &[&str]) -> Result<Value> {
     let mut full = vec!["-j"];
     full.extend_from_slice(args);
     let text = cli(&full)?;
@@ -174,17 +170,10 @@ fn live() -> Result<Live> {
     if live.connected()
         && let Ok(t) = json(&["tunnel", "stats"])
     {
-        let endpoint = str_at(&t, "/v4_endpoint")
-            .filter(|e| e != "0.0.0.0")
-            .or_else(|| str_at(&t, "/v6_endpoint").filter(|e| e != "::"));
         live.tunnel = Some(Tunnel {
-            endpoint,
-            protocol: str_at(&t, "/protocol"),
             latency_ms: u64_at(&t, "/estimated_latency_ms"),
-            loss: t.pointer("/estimated_loss").and_then(Value::as_f64),
             bytes_sent: u64_at(&t, "/bytes_sent").unwrap_or(0),
             bytes_received: u64_at(&t, "/bytes_received").unwrap_or(0),
-            secs_since_handshake: u64_at(&t, "/secs_since_last_handshake"),
         });
     }
     Ok(live)
@@ -295,14 +284,17 @@ pub fn is_ip_rule(value: &str) -> bool {
     addr.parse::<IpAddr>().is_ok() && prefix.parse::<u8>().is_ok()
 }
 
-pub fn add_split(value: &str) -> Result<()> {
+fn split(op: &str, value: &str) -> Result<()> {
     let kind = if is_ip_rule(value) { "ip" } else { "host" };
-    run(&["tunnel", kind, "add", value])
+    run(&["tunnel", kind, op, value])
+}
+
+pub fn add_split(value: &str) -> Result<()> {
+    split("add", value)
 }
 
 pub fn remove_split(value: &str) -> Result<()> {
-    let kind = if is_ip_rule(value) { "ip" } else { "host" };
-    run(&["tunnel", kind, "remove", value])
+    split("remove", value)
 }
 
 pub fn add_fallback(domain: &str) -> Result<()> {
@@ -321,12 +313,9 @@ pub fn set_families(mode: &str) -> Result<()> {
     run(&["dns", "families", mode])
 }
 
-pub fn set_trusted_wifi(on: bool) -> Result<()> {
-    run(&["trusted", "wifi", if on { "enable" } else { "disable" }])
-}
-
-pub fn set_trusted_ethernet(on: bool) -> Result<()> {
-    run(&["trusted", "ethernet", if on { "enable" } else { "disable" }])
+/// `kind` is `wifi` or `ethernet`.
+pub fn set_trusted(kind: &str, on: bool) -> Result<()> {
+    run(&["trusted", kind, if on { "enable" } else { "disable" }])
 }
 
 pub fn add_trusted_ssid(ssid: &str) -> Result<()> {

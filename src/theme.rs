@@ -11,8 +11,7 @@ use gpui::{
 // so rat-warp looks like the rest of Cloudflare's products.
 pub const ORANGE: u32 = 0xf6821f; // text-kumo-brand: connected state and logo
 pub const BLUE: u32 = 0x056dff; // kumo-brand: primary actions
-pub const AMBER: u32 = 0xff8904; // text-kumo-warning: transitions, managed notices
-pub const AMBER_TINT: u32 = 0x2b1a06; // kumo-warning-tint, darkened for long text
+pub const AMBER: u32 = 0xff8904; // text-kumo-warning: transitions
 pub const BG: u32 = 0x0b0b0b; // kumo-recessed
 pub const SURFACE: u32 = 0x141414; // kumo-base, lifted slightly to read without rings
 pub const SURFACE_HOVER: u32 = 0x262626; // kumo-fill
@@ -78,7 +77,7 @@ pub fn mix(a: u32, b: u32, t: f32) -> Hsla {
     .into()
 }
 
-pub fn section(title: impl Into<SharedString>) -> Div {
+fn card(header: impl IntoElement) -> Div {
     div()
         .flex()
         .flex_col()
@@ -88,7 +87,23 @@ pub fn section(title: impl Into<SharedString>) -> Div {
         .bg(rgb(SURFACE))
         .border_1()
         .border_color(rgb(BORDER))
-        .child(caption(title))
+        .child(header)
+}
+
+pub fn section(title: impl Into<SharedString>) -> Div {
+    card(caption(title))
+}
+
+/// Section whose caption carries an info tooltip instead of an inline subtitle.
+pub fn section_info(title: &'static str, about: impl Into<SharedString>) -> Div {
+    card(
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(caption(title))
+            .child(info(SharedString::from(format!("info-{title}")), about)),
+    )
 }
 
 pub fn caption(text: impl Into<SharedString>) -> impl IntoElement {
@@ -181,9 +196,7 @@ pub fn rate(bytes_per_sec: f64) -> String {
     format!("{}/s", bytes(bytes_per_sec.max(0.0) as u64))
 }
 
-type Handler = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
-
-pub fn button(
+fn button_base(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
     enabled: bool,
@@ -191,51 +204,48 @@ pub fn button(
     div()
         .id(id)
         .flex_none()
-        .px_3()
-        .h(px(34.))
-        .flex()
-        .items_center()
-        .rounded_lg()
-        .text_sm()
-        .font_weight(gpui::FontWeight::MEDIUM)
-        .bg(rgb(SURFACE_PRESS))
-        .border_1()
-        .border_color(rgb(BORDER))
-        .when(enabled, |d| {
-            d.cursor_pointer()
-                .hover(|s| s.bg(rgb(SURFACE_HOVER)).border_color(rgb(FAINT)))
-                .active(|s| s.bg(rgb(BG)))
-        })
-        .when(!enabled, |d| d.opacity(0.5))
-        .child(label.into())
-}
-
-/// Filled orange call to action, one per step or screen.
-pub fn primary_button(
-    id: impl Into<ElementId>,
-    label: impl Into<SharedString>,
-    enabled: bool,
-) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex_none()
-        .px_4()
         .h(px(34.))
         .flex()
         .items_center()
         .justify_center()
         .rounded_lg()
         .text_sm()
+        .when(enabled, |d| d.cursor_pointer())
+        .when(!enabled, |d| d.opacity(0.5))
+        .child(label.into())
+}
+
+pub fn button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    enabled: bool,
+) -> Stateful<Div> {
+    button_base(id, label, enabled)
+        .px_3()
+        .font_weight(gpui::FontWeight::MEDIUM)
+        .bg(rgb(SURFACE_PRESS))
+        .border_1()
+        .border_color(rgb(BORDER))
+        .when(enabled, |d| {
+            d.hover(|s| s.bg(rgb(SURFACE_HOVER)).border_color(rgb(FAINT)))
+                .active(|s| s.bg(rgb(BG)))
+        })
+}
+
+/// Filled blue call to action, one per step or screen.
+pub fn primary_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    enabled: bool,
+) -> Stateful<Div> {
+    button_base(id, label, enabled)
+        .px_4()
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .bg(rgb(BLUE))
         .text_color(rgb(WHITE))
         .when(enabled, |d| {
-            d.cursor_pointer()
-                .hover(|s| s.opacity(0.9))
-                .active(|s| s.opacity(0.75))
+            d.hover(|s| s.opacity(0.9)).active(|s| s.opacity(0.75))
         })
-        .when(!enabled, |d| d.opacity(0.5))
-        .child(label.into())
 }
 
 pub fn code_block(text: &str) -> Div {
@@ -261,23 +271,11 @@ pub fn link(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Statefu
         .child(label.into())
 }
 
-/// Amber callout for "managed by your organization" style explanations.
-pub fn notice(text: impl Into<SharedString>) -> Div {
-    div()
-        .p_3()
-        .rounded_lg()
-        .bg(rgb(AMBER_TINT))
-        .text_sm()
-        .text_color(rgb(AMBER))
-        .child(text.into())
-}
-
 /// Row of mutually exclusive options. `on_pick` builds the click handler for a value.
 pub fn segmented<H>(
     id: &'static str,
     options: &[(&'static str, &'static str)],
     current: &str,
-    enabled: bool,
     on_pick: impl Fn(&'static str) -> H,
 ) -> Div
 where
@@ -289,7 +287,6 @@ where
         .gap_1()
         .rounded_lg()
         .bg(rgb(BG))
-        .when(!enabled, |d| d.opacity(0.5))
         .children(options.iter().map(|&(value, label)| {
             let active = current == value;
             div()
@@ -302,7 +299,7 @@ where
                 .text_sm()
                 .when(active, |d| d.bg(rgb(SURFACE_PRESS)).text_color(rgb(TEXT)))
                 .when(!active, |d| d.text_color(rgb(MUTED)))
-                .when(enabled && !active, |d| {
+                .when(!active, |d| {
                     d.cursor_pointer()
                         .hover(|s| s.text_color(rgb(TEXT)))
                         .on_click(on_pick(value))
@@ -315,7 +312,6 @@ pub fn toggle_row(
     id: &'static str,
     label: &'static str,
     on: bool,
-    enabled: bool,
     on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
     let track = div()
@@ -333,13 +329,16 @@ pub fn toggle_row(
         .justify_between()
         .items_center()
         .text_sm()
-        .when(!enabled, |d| d.opacity(0.5))
-        .when(enabled, |d| d.cursor_pointer().on_click(on_toggle))
+        .cursor_pointer()
+        .on_click(on_toggle)
         .child(label)
         .child(track)
 }
 
-fn remove_button(id: SharedString, on_remove: Handler) -> impl IntoElement {
+fn remove_button(
+    id: SharedString,
+    on_remove: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> impl IntoElement {
     div()
         .id(id)
         .px_1()
@@ -368,10 +367,7 @@ pub fn removable_row(
                 .child(value.to_string()),
         )
         .child(div().text_color(rgb(FAINT)).child(description.to_string()))
-        .child(remove_button(
-            format!("rm-{value}").into(),
-            Box::new(on_remove),
-        ))
+        .child(remove_button(format!("rm-{value}").into(), on_remove))
 }
 
 pub fn chip(
@@ -391,10 +387,7 @@ pub fn chip(
         .font_family(mono_font())
         .text_color(rgb(MUTED))
         .child(value.to_string())
-        .child(remove_button(
-            format!("rm-{value}").into(),
-            Box::new(on_remove),
-        ))
+        .child(remove_button(format!("rm-{value}").into(), on_remove))
 }
 
 struct Tip(SharedString);
@@ -441,27 +434,6 @@ pub fn info(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful
         .hover(|s| s.border_color(rgb(MUTED)).text_color(rgb(TEXT)))
         .tooltip(tip(text))
         .child("i")
-}
-
-/// Section whose caption carries an info tooltip instead of an inline subtitle.
-pub fn section_info(title: &'static str, about: impl Into<SharedString>) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap_3()
-        .p_4()
-        .rounded_xl()
-        .bg(rgb(SURFACE))
-        .border_1()
-        .border_color(rgb(BORDER))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(caption(title))
-                .child(info(SharedString::from(format!("info-{title}")), about)),
-        )
 }
 
 #[cfg(test)]
