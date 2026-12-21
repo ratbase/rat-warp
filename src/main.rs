@@ -1,3 +1,4 @@
+mod assets;
 mod icon;
 mod input;
 mod motion;
@@ -46,35 +47,37 @@ fn open_window(state: &Entity<WarpState>, cx: &mut App) {
 }
 
 fn main() {
-    gpui_platform::application().run(|cx: &mut App| {
-        theme::init_fonts(cx);
+    gpui_platform::application()
+        .with_assets(assets::Assets)
+        .run(|cx: &mut App| {
+            assets::load_fonts(cx);
 
-        let tray = tray::spawn();
-        let has_tray = tray.is_some();
-        let (handle, commands) = tray.unzip();
-        let state = cx.new(|cx| WarpState::new(handle, cx));
+            let tray = tray::spawn();
+            let has_tray = tray.is_some();
+            let (handle, commands) = tray.unzip();
+            let state = cx.new(|cx| WarpState::new(handle, cx));
 
-        if let Some(commands) = commands {
-            let state = state.clone();
-            cx.spawn(async move |cx| {
-                while let Ok(cmd) = commands.recv().await {
-                    cx.update(|cx| match cmd {
-                        TrayCommand::Open => open_window(&state, cx),
-                        TrayCommand::Toggle => state.update(cx, |s, cx| s.toggle(cx)),
-                        TrayCommand::Quit => cx.quit(),
-                    });
-                }
-            })
-            .detach();
-        }
+            if let Some(commands) = commands {
+                let state = state.clone();
+                cx.spawn(async move |cx| {
+                    while let Ok(cmd) = commands.recv().await {
+                        cx.update(|cx| match cmd {
+                            TrayCommand::Open => open_window(&state, cx),
+                            TrayCommand::Toggle => state.update(cx, |s, cx| s.toggle(cx)),
+                            TrayCommand::Quit => cx.quit(),
+                        });
+                    }
+                })
+                .detach();
+            }
 
-        // With a tray, closing the window hides to the tray instead of quitting.
-        if has_tray {
-            cx.set_quit_mode(QuitMode::Explicit);
-        }
+            // With a tray, closing the window hides to the tray instead of quitting.
+            if has_tray {
+                cx.set_quit_mode(QuitMode::Explicit);
+            }
 
-        if std::env::args().all(|a| a != "--hidden") {
-            open_window(&state, cx);
-        }
-    });
+            if std::env::args().all(|a| a != "--hidden") {
+                open_window(&state, cx);
+            }
+        });
 }

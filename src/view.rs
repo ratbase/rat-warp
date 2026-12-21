@@ -1,21 +1,25 @@
+use crate::assets::Icon;
 use crate::input::{Submit, TextInput};
-use crate::motion::{Phase, dot_field, enter, out_expo, spring, stagger};
+use crate::motion::{
+    KNOB, KNOB_INSET, KNOB_TRAVEL, Phase, SWITCH_H, SWITCH_W, Tween, dot_field, enter, out_expo,
+    stagger,
+};
 use crate::setup::{self, InstallPlan};
 use crate::speedtest::{self, TRACE_KEYS};
 use crate::state::{SpeedTest, WarpState};
 use crate::theme::*;
-use crate::warp::{self, Details};
+use crate::warp::{self, Details, Tunnel};
 use gpui::{
-    Animation, AnimationExt, AnyElement, App, ClickEvent, ClipboardItem, Context, Div, ElementId,
-    Entity, Pixels, SharedString, Size, Stateful, Subscription, Window, div, prelude::*, px, rgb,
-    size,
+    Animation, AnimationExt, AnyElement, App, ClickEvent, ClipboardItem, Context, Div, Entity,
+    FontWeight, Pixels, SharedString, Size, Stateful, Subscription, Window, div, prelude::*, px,
+    rgb, size,
 };
 use std::time::{Duration, Instant};
 
 const SIDEBAR_W: f32 = 200.;
 const CONTENT_MAX_W: f32 = 640.;
 const HOME_MAX_W: f32 = 460.;
-const FIELD_H: f32 = 150.;
+const FIELD_H: f32 = 190.;
 const SETUP_MAX_W: f32 = 480.;
 
 const LOGO_TXT: &str = include_str!("../assets/logo.txt");
@@ -95,6 +99,17 @@ impl Page {
         }
     }
 
+    fn icon(self) -> Icon {
+        match self {
+            Page::Mode => Icon::Route,
+            Page::Split => Icon::Split,
+            Page::Dns => Icon::Globe,
+            Page::Networks => Icon::Wifi,
+            Page::Diagnostics => Icon::Activity,
+            Page::Account => Icon::User,
+        }
+    }
+
     /// `RAT_WARP_PAGE=split-tunnel` opens a settings page. Anything else opens home.
     fn from_env() -> Option<Self> {
         let wanted = std::env::var("RAT_WARP_PAGE").unwrap_or_default();
@@ -127,6 +142,8 @@ pub struct MainView {
     page: Option<Page>,
     phase: Phase,
     phase_changed: Instant,
+    /// Knob position, 0 off and 1 on.
+    knob: Tween,
     copied: Option<&'static str>,
     show_install_script: bool,
     confirm_delete: bool,
@@ -161,6 +178,7 @@ impl MainView {
             page: Self::initial_page(),
             phase: Phase::Off,
             phase_changed: Instant::now(),
+            knob: Tween::new(0.),
             copied: None,
             show_install_script: false,
             confirm_delete: false,
@@ -175,7 +193,7 @@ impl MainView {
     /// Window size that fits the home screen or a settings page.
     pub fn size_for(page: Option<Page>) -> Size<Pixels> {
         match page {
-            None => size(px(420.), px(640.)),
+            None => size(px(420.), px(700.)),
             Some(_) => size(px(760.), px(640.)),
         }
     }
@@ -194,62 +212,47 @@ impl MainView {
     }
 
     fn copy_button(&self, key: &'static str, value: String, cx: &Context<Self>) -> Stateful<Div> {
-        let label = if self.copied == Some(key) {
-            "Copied"
+        let (icon, label) = if self.copied == Some(key) {
+            (Icon::Check, "Copied")
         } else {
-            "Copy"
+            (Icon::Copy, "Copy")
         };
-        button(SharedString::from(format!("copy-{key}")), label, true).on_click(cx.listener(
-            move |this, _, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
-                this.copied = Some(key);
-                cx.notify();
-                cx.spawn(async move |this, cx| {
-                    cx.background_executor()
-                        .timer(Duration::from_millis(1400))
-                        .await;
-                    this.update(cx, |v, cx| {
-                        if v.copied == Some(key) {
-                            v.copied = None;
-                            cx.notify();
-                        }
-                    })
-                    .ok();
+        button(
+            SharedString::from(format!("copy-{key}")),
+            Some(icon),
+            label,
+            true,
+        )
+        .on_click(cx.listener(move |this, _, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(value.clone()));
+            this.copied = Some(key);
+            cx.notify();
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(Duration::from_millis(1400))
+                    .await;
+                this.update(cx, |v, cx| {
+                    if v.copied == Some(key) {
+                        v.copied = None;
+                        cx.notify();
+                    }
                 })
-                .detach();
-            },
-        ))
+                .ok();
+            })
+            .detach();
+        }))
     }
 
     fn render_switch(&self, s: &WarpState) -> impl IntoElement {
-        const W: f32 = 96.;
-        const H: f32 = 52.;
-        const INSET: f32 = 5.;
-        const KNOB: f32 = H - 2. * INSET;
-        const TRAVEL: f32 = W - KNOB - 2. * INSET;
-        let on = s.is_on();
         let locked = s.details.as_ref().is_some_and(|d| d.switch_locked);
-        let ease = move |t: f32| if on { t } else { 1. - t };
-
-        let knob = div()
-            .absolute()
-            .top(px(INSET))
-            .size(px(KNOB))
-            .rounded_full()
-            .bg(rgb(WHITE))
-            .shadow_md()
-            .with_animation(
-                ElementId::from(SharedString::from(format!("knob-{on}"))),
-                Animation::new(Duration::from_millis(560)).with_easing(spring),
-                move |el, t| el.left(px(INSET + TRAVEL * ease(t))),
-            );
-
+        let pos = self.knob.value();
         div()
             .id("switch")
             .relative()
-            .w(px(W))
-            .h(px(H))
+            .w(px(SWITCH_W))
+            .h(px(SWITCH_H))
             .rounded_full()
+            .bg(mix(TRACK_OFF, ORANGE, out_expo(pos.clamp(0., 1.))))
             .when(!locked, |d| {
                 d.cursor_pointer()
                     .active(|st| st.opacity(0.85))
@@ -259,29 +262,31 @@ impl MainView {
                 d.opacity(0.5)
                     .tooltip(tip("Your organization keeps WARP on."))
             })
-            .child(knob)
-            .with_animation(
-                ElementId::from(SharedString::from(format!("track-{on}"))),
-                Animation::new(Duration::from_millis(420)).with_easing(out_expo),
-                move |el, t| el.bg(mix(TRACK_OFF, ORANGE, ease(t))),
+            .child(
+                div()
+                    .absolute()
+                    .top(px(KNOB_INSET))
+                    .left(px(KNOB_INSET + KNOB_TRAVEL * pos))
+                    .size(px(KNOB))
+                    .rounded_full()
+                    .bg(rgb(WHITE))
+                    .shadow_md(),
             )
     }
 
     fn render_home(&self, s: &WarpState, cx: &Context<Self>) -> impl IntoElement {
         let (title, color, detail) = status_line(s);
 
-        let top = div()
-            .flex()
-            .justify_end()
-            .child(button("open-settings", "Settings", true).on_click(
-                cx.listener(|this, _, window, cx| this.go(Some(Page::Mode), window, cx)),
-            ));
+        let top = div().flex().justify_end().child(
+            icon_button("open-settings", Icon::Settings, "Settings")
+                .on_click(cx.listener(|this, _, window, cx| this.go(Some(Page::Mode), window, cx))),
+        );
 
         let hero = div()
             .flex()
             .flex_col()
             .items_center()
-            .gap_2()
+            .gap_1()
             .child(
                 div()
                     .relative()
@@ -293,91 +298,75 @@ impl MainView {
                     .child(div().absolute().inset_0().child(dot_field(
                         self.phase,
                         self.phase_changed,
+                        self.knob.value(),
                         FIELD_H,
                     )))
                     .child(self.render_switch(s)),
             )
-            .child(enter(
+            .child(
                 div()
-                    .text_2xl()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .font_family(PIXEL_FONT)
+                    .text_size(px(30.))
                     .text_color(rgb(color))
                     .child(title),
-                SharedString::from(format!("title-{title}")),
-                0,
-            ))
-            .child(enter(
-                div().text_sm().text_color(rgb(MUTED)).child(detail.clone()),
-                SharedString::from(format!("detail-{detail}")),
-                stagger(1),
-            ));
+            )
+            .child(div().text_sm().text_color(rgb(MUTED)).child(detail));
 
-        let tunnel = s.live.as_ref().and_then(|l| l.tunnel.clone()).map(|t| {
-            let get = |k| speedtest::get(&s.trace, k).map(str::to_owned);
-            let seen = match get("warp").as_deref() {
-                Some("plus") => "WARP+",
-                Some("on") => "WARP",
-                Some("off") => "Not through WARP",
-                _ => "–",
-            };
-            let mode = s
-                .details
-                .as_ref()
-                .and_then(|d| d.mode.as_deref())
-                .map(mode_title);
-            stack()
-                .child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .child(enter(
-                            tile(
-                                "Download",
-                                rate(s.throughput.down),
-                                format!("{} total", bytes(t.bytes_received)),
-                            ),
-                            "tile-down",
-                            stagger(2),
-                        ))
-                        .child(enter(
-                            tile(
-                                "Upload",
-                                rate(s.throughput.up),
-                                format!("{} total", bytes(t.bytes_sent)),
-                            ),
-                            "tile-up",
-                            stagger(3),
-                        ))
-                        .child(enter(
-                            tile(
-                                "Latency",
-                                t.latency_ms.map_or("–".into(), |ms| format!("{ms} ms")),
-                                "to the edge",
-                            ),
-                            "tile-latency",
-                            stagger(4),
-                        )),
-                )
-                .child(enter(
-                    section("Connection")
-                        .when_some(mode, |d, m| d.child(row("Mode", m)))
-                        .child(row("Cloudflare sees", seen))
-                        .when_some(get("colo"), |d, c| d.child(row("Data center", c)))
-                        .when_some(get("ip"), |d, ip| d.child(mono_row("Exit IP", ip))),
-                    "connection",
-                    stagger(5),
-                ))
-        });
+        let tunnel = s.live.as_ref().and_then(|l| l.tunnel.clone());
+        let t = tunnel.clone().unwrap_or_default();
+        let Tunnel {
+            latency_ms,
+            bytes_sent,
+            bytes_received,
+        } = t;
+        let traffic = stats([
+            Stat {
+                label: "Down",
+                value: rate(s.throughput.down).into(),
+                sub: format!("{} total", bytes(bytes_received)).into(),
+            },
+            Stat {
+                label: "Up",
+                value: rate(s.throughput.up).into(),
+                sub: format!("{} total", bytes(bytes_sent)).into(),
+            },
+            Stat {
+                label: "Latency",
+                value: latency_ms
+                    .map_or("–".into(), |ms| format!("{ms} ms"))
+                    .into(),
+                sub: "to the edge".into(),
+            },
+        ])
+        .when(tunnel.is_none(), |d| d.opacity(0.5));
+
+        let get = |k| speedtest::get(&s.trace, k).map(str::to_owned);
+        let seen = match get("warp").as_deref() {
+            Some("plus") => "WARP+",
+            Some("on") => "WARP",
+            Some("off") => "Not through WARP",
+            _ => "–",
+        };
+        let mode = s
+            .details
+            .as_ref()
+            .and_then(|d| d.mode.as_deref())
+            .map(mode_title);
+        let connection = section("Connection")
+            .when_some(mode, |d, m| d.child(row("Mode", m)))
+            .child(row("Cloudflare sees", seen))
+            .when_some(get("colo"), |d, c| d.child(row("Data center", c)))
+            .when_some(get("ip"), |d, ip| d.child(mono_row("Exit IP", ip)));
 
         scroll_page(
             "home",
             HOME_MAX_W,
             stack()
-                .when(tunnel.is_none(), |d| d.h_full())
                 .child(top)
-                .child(hero.when(tunnel.is_none(), |d| d.flex_1().justify_center().pb_16()))
+                .child(enter(hero, "hero", 0))
                 .when_some(s.error.clone(), |d, err| d.child(error_box(err)))
-                .children(tunnel),
+                .child(enter(traffic, "traffic", stagger(1)))
+                .child(enter(connection, "connection", stagger(2))),
         )
     }
 
@@ -387,25 +376,33 @@ impl MainView {
         account: Option<String>,
         cx: &Context<Self>,
     ) -> impl IntoElement {
-        let item = |id: &'static str, label: &'static str, active: bool| {
+        let item = |id: &'static str, icon_name: Icon, label: &'static str, active: bool| {
             div()
                 .id(id)
                 .flex()
                 .items_center()
+                .gap_2p5()
                 .h(px(32.))
-                .px_3()
+                .px_2p5()
                 .rounded_lg()
                 .text_sm()
                 .cursor_pointer()
+                .group("nav")
+                .child(
+                    icon(icon_name, 16., if active { ORANGE } else { FAINT }).when(!active, |i| {
+                        i.group_hover("nav", |st| st.text_color(rgb(MUTED)))
+                    }),
+                )
+                .child(label)
                 .when(active, |d| {
                     d.bg(rgb(SURFACE_HOVER))
-                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .text_color(rgb(TEXT))
+                        .font_weight(FontWeight::MEDIUM)
                 })
                 .when(!active, |d| {
                     d.text_color(rgb(MUTED))
                         .hover(|st| st.bg(rgb(SURFACE)).text_color(rgb(TEXT)))
                 })
-                .child(label)
         };
 
         div()
@@ -416,22 +413,27 @@ impl MainView {
             .flex_col()
             .gap_0p5()
             .p_3()
+            .bg(rgb(BG))
             .border_r_1()
             .border_color(rgb(BORDER))
             .child(
-                item("back", "‹  Back", false)
-                    .mb_3()
+                item("back", Icon::Back, "Back", false)
                     .on_click(cx.listener(|this, _, window, cx| this.go(None, window, cx))),
             )
+            .child(caption("Settings").px_2p5().pt_4().pb_2())
             .children(Page::ALL.into_iter().map(|page| {
-                item(page.label(), page.label(), page == current).on_click(
+                item(page.label(), page.icon(), page.label(), page == current).on_click(
                     cx.listener(move |this, _, window, cx| this.go(Some(page), window, cx)),
                 )
             }))
             .child(div().flex_1())
             .children(account.map(|a| {
                 div()
-                    .px_3()
+                    .mx_2p5()
+                    .pt_3()
+                    .border_t_1()
+                    .border_color(rgb(BORDER))
+                    .font_family(MONO_FONT)
                     .text_xs()
                     .text_color(rgb(FAINT))
                     .text_ellipsis()
@@ -468,13 +470,20 @@ impl MainView {
                         .px_3()
                         .rounded_lg()
                         .border_1()
-                        .border_color(rgb(if active { ORANGE } else { BORDER }))
                         .text_sm()
-                        .when(active, |d| d.bg(rgb(SELECTED_BG)))
+                        .when(active, |d| {
+                            d.bg(rgb(SELECTED_BG))
+                                .border_color(rgb(SELECTED_EDGE))
+                                .font_weight(FontWeight::MEDIUM)
+                        })
+                        .when(!active, |d| {
+                            d.border_color(gpui::transparent_black())
+                                .text_color(rgb(MUTED))
+                        })
                         .tooltip(tip(m.blurb))
                         .when(!active && !s.busy, |d| {
                             d.cursor_pointer()
-                                .hover(|st| st.bg(rgb(SURFACE_HOVER)))
+                                .hover(|st| st.bg(rgb(SURFACE_HOVER)).text_color(rgb(TEXT)))
                                 .on_click(act(&self.state, move || warp::set_mode(id)))
                         })
                         .child(radio(active))
@@ -649,14 +658,11 @@ impl MainView {
                 ),
         )
         .map(|sec| match &s.speed {
-            SpeedTest::Done(r) => sec.child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(tile("Latency", r.latency(), "median of 7"))
-                    .child(tile("Download", r.down(), "25 MB"))
-                    .child(tile("Upload", r.up(), "8 MB")),
-            ),
+            SpeedTest::Done(r) => sec.child(stats([
+                Stat { label: "Latency", value: r.latency().into(), sub: "median of 7".into() },
+                Stat { label: "Down", value: r.down().into(), sub: "25 MB".into() },
+                Stat { label: "Up", value: r.up().into(), sub: "8 MB".into() },
+            ]).bg(rgb(BG))),
             SpeedTest::Failed(err) => sec.child(div().text_sm().text_color(rgb(RED)).child(err.clone())),
             _ => sec,
         });
@@ -670,7 +676,7 @@ impl MainView {
             div()
                 .flex()
                 .gap_2()
-                .child(button("trace-refresh", "Refresh", true).on_click(on_state(&self.state, |s, cx| s.refresh_trace(cx))))
+                .child(button("trace-refresh", Some(Icon::Refresh), "Refresh", true).on_click(on_state(&self.state, |s, cx| s.refresh_trace(cx))))
                 .child(self.copy_button("trace", trace_text, cx)),
         )
         .children(TRACE_KEYS.iter().filter_map(|&k| speedtest::get(&s.trace, k).map(|v| mono_row(k, v.to_string()))));
@@ -701,6 +707,7 @@ impl MainView {
         let state = self.state.clone();
         let delete = button(
             "delete-reg",
+            None,
             if confirm {
                 "Click again to delete"
             } else {
@@ -776,9 +783,16 @@ impl MainView {
                 stack()
                     .child(
                         div()
-                            .text_xl()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(page.label()),
+                            .flex()
+                            .items_center()
+                            .gap_2p5()
+                            .child(icon(page.icon(), 20., ORANGE))
+                            .child(
+                                div()
+                                    .text_xl()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(page.label()),
+                            ),
                     )
                     .when_some(s.error.clone(), |d, err| d.child(error_box(err)))
                     .child(enter(div().child(body), page.label(), 0)),
@@ -895,9 +909,13 @@ impl MainView {
 }
 
 impl Render for MainView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.state.clone();
         let s = state.read(cx);
+        self.knob.set(if s.is_on() { 1. } else { 0. });
+        if self.knob.moving() {
+            window.request_animation_frame();
+        }
         let phase = match status_line(s).1 {
             ORANGE => Phase::On,
             AMBER => Phase::Busy,
@@ -919,7 +937,7 @@ impl Render for MainView {
             .flex()
             .bg(rgb(BG))
             .text_color(rgb(TEXT))
-            .font_family(ui_font())
+            .font_family(UI_FONT)
             .child(body)
     }
 }
@@ -997,7 +1015,7 @@ fn setup_header() -> impl IntoElement {
         .child(
             div()
                 .text_2xl()
-                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .font_weight(FontWeight::SEMIBOLD)
                 .child("Set up Rat WARP"),
         )
         .child(
@@ -1055,7 +1073,7 @@ fn step(n: u8, title: &'static str, about: &'static str, done: bool, reachable: 
         .items_center()
         .justify_center()
         .text_xs()
-        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .font_weight(FontWeight::SEMIBOLD)
         .when(done, |d| d.bg(rgb(ORANGE)).text_color(rgb(BG)).child("✓"))
         .when(!done, |d| {
             d.border_1()
@@ -1071,7 +1089,11 @@ fn step(n: u8, title: &'static str, about: &'static str, done: bool, reachable: 
         .rounded_xl()
         .bg(rgb(SURFACE))
         .border_1()
-        .border_color(rgb(if reachable && !done { ORANGE } else { BORDER }))
+        .border_color(rgb(if reachable && !done {
+            SELECTED_EDGE
+        } else {
+            BORDER
+        }))
         .when(!reachable && !done, |d| d.opacity(0.5))
         .child(
             div()
@@ -1082,7 +1104,7 @@ fn step(n: u8, title: &'static str, about: &'static str, done: bool, reachable: 
                 .child(
                     div()
                         .text_base()
-                        .font_weight(gpui::FontWeight::MEDIUM)
+                        .font_weight(FontWeight::MEDIUM)
                         .child(title),
                 )
                 .child(info(SharedString::from(format!("step-{n}")), about))
@@ -1122,6 +1144,7 @@ fn add_row(input: &Entity<TextInput>, label: &'static str) -> impl IntoElement {
     div().flex().gap_2().child(input.clone()).child(
         button(
             SharedString::from(format!("add-{}", input.entity_id())),
+            Some(Icon::Plus),
             label,
             true,
         )

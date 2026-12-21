@@ -31,6 +31,7 @@ sudo apt install libxkbcommon-dev libwayland-dev libvulkan-dev libfontconfig-dev
 | `src/motion.rs` | Easings, entrance animations and the dot field |
 | `src/speedtest.rs` | Speed test and trace against Cloudflare's endpoints |
 | `src/theme.rs` | Kumo colors, fonts and UI components |
+| `src/assets.rs` | Built-in Geist fonts and Lucide icons |
 | `src/setup.rs` | Install, service and registration steps |
 | `src/tray.rs`, `src/icon.rs` | Tray icon, menu and logo pixels |
 | `src/input.rs` | Single-line text field |

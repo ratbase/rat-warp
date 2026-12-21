@@ -85,7 +85,7 @@ impl Render for TextInput {
             .min_w_0()
             .flex()
             .items_center()
-            .h(px(34.))
+            .h(px(32.))
             .px_3()
             .rounded_lg()
             .bg(rgb(BG))
@@ -93,7 +93,7 @@ impl Render for TextInput {
             .border_color(rgb(if focused { ORANGE } else { BORDER }))
             .cursor_text()
             .text_sm()
-            .font_family(mono_font())
+            .font_family(MONO_FONT)
             .overflow_hidden()
             .when(empty && !focused, |d| {
                 d.child(div().text_color(rgb(FAINT)).child(self.placeholder.clone()))

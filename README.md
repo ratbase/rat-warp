@@ -30,3 +30,4 @@ service and registers the device. You need Wayland or X11 and a GPU with Vulkan 
 
 MIT. Rat WARP is not affiliated with Cloudflare, Inc., and Cloudflare does not endorse it.
 "Cloudflare" and "WARP" are trademarks of Cloudflare, Inc.
+The built-in Geist fonts use the SIL Open Font License and the Lucide icons use the ISC license.

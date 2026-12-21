@@ -49,6 +49,43 @@ pub fn stagger(i: usize) -> u64 {
     60 * i as u64
 }
 
+/// Spring-driven value that can change target mid-flight without a jump.
+pub struct Tween {
+    from: f32,
+    to: f32,
+    since: Instant,
+}
+
+impl Tween {
+    const LENGTH: Duration = Duration::from_millis(600);
+
+    pub fn new(at: f32) -> Self {
+        Self {
+            from: at,
+            to: at,
+            since: Instant::now(),
+        }
+    }
+
+    pub fn value(&self) -> f32 {
+        let t = self.since.elapsed().as_secs_f32() / Self::LENGTH.as_secs_f32();
+        self.from + (self.to - self.from) * spring(t.min(1.))
+    }
+
+    pub fn moving(&self) -> bool {
+        self.since.elapsed() < Self::LENGTH
+    }
+
+    /// Starts moving toward `to` from wherever the value is now.
+    pub fn set(&mut self, to: f32) {
+        if to != self.to {
+            self.from = self.value();
+            self.to = to;
+            self.since = Instant::now();
+        }
+    }
+}
+
 /// Connection phase that drives the dot field.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
@@ -57,16 +94,23 @@ pub enum Phase {
     On,
 }
 
+pub const SWITCH_W: f32 = 96.;
+pub const SWITCH_H: f32 = 52.;
+pub const KNOB_INSET: f32 = 5.;
+pub const KNOB: f32 = SWITCH_H - 2. * KNOB_INSET;
+pub const KNOB_TRAVEL: f32 = SWITCH_W - KNOB - 2. * KNOB_INSET;
+
 const SPACING: f32 = 11.;
 const MAX_DOT: f32 = 5.;
 const RIPPLE: Duration = Duration::from_millis(1600);
 const BUSY_PERIOD: f32 = 1.1;
-/// Half size of the empty area around the switch, so no dot touches it.
-const CLEAR: (f32, f32) = (62., 36.);
+/// Empty ring between the switch edge and the first dots.
+const GAP: f32 = 4.;
 
-/// Halftone dot grid. Dot size follows a radial glow around the switch. A phase change sends
-/// a ripple through the grid, and a busy phase pulses until it settles.
-pub fn dot_field(phase: Phase, changed: Instant, height: f32) -> impl IntoElement {
+/// Halftone dot grid around the switch at its center. Dots hug the switch edge and swell
+/// toward the knob at `knob` (0 off, 1 on), so the glow travels with it. A phase change sends
+/// a ripple out from the knob, and a busy phase pulses from it until it settles.
+pub fn dot_field(phase: Phase, changed: Instant, knob: f32, height: f32) -> impl IntoElement {
     canvas(
         |_, _, _| {},
         move |bounds: Bounds<Pixels>, _, window, _| {
@@ -82,13 +126,14 @@ pub fn dot_field(phase: Phase, changed: Instant, height: f32) -> impl IntoElemen
                 Phase::On => ORANGE,
             });
             let base = match phase {
-                Phase::Off => 0.3,
-                Phase::Busy => 0.45,
+                Phase::Off => 0.35,
+                Phase::Busy => 0.5,
                 Phase::On => 1.,
             };
             let w = f32::from(bounds.size.width);
             let h = f32::from(bounds.size.height);
             let center = (w / 2., h / 2.);
+            let knob_x = center.0 - KNOB_TRAVEL / 2. + KNOB_TRAVEL * knob;
             let reach = w.max(h) * 0.5;
             let cols = (w / SPACING) as i32;
             let rows = (h / SPACING) as i32;
@@ -96,22 +141,25 @@ pub fn dot_field(phase: Phase, changed: Instant, height: f32) -> impl IntoElemen
                 (w - (cols - 1) as f32 * SPACING) / 2.,
                 (h - (rows - 1) as f32 * SPACING) / 2.,
             );
+            let radius = SWITCH_H / 2.;
 
             for r in 0..rows {
                 for c in 0..cols {
                     let x = offset.0 + c as f32 * SPACING;
                     let y = offset.1 + r as f32 * SPACING;
-                    let d =
-                        ((x - center.0).powi(2) + ((y - center.1) * 1.6).powi(2)).sqrt() / reach;
-                    if (x - center.0).abs() < CLEAR.0 && (y - center.1).abs() < CLEAR.1 {
+                    let qx = ((x - center.0).abs() - (SWITCH_W / 2. - radius)).max(0.);
+                    let edge = (qx * qx + (y - center.1).powi(2)).sqrt() - radius;
+                    if edge < GAP {
                         continue;
                     }
-                    let mut v = base * (1. - d).max(0.).powf(1.5);
+                    let d = ((x - knob_x).powi(2) + ((y - center.1) * 1.5).powi(2)).sqrt() / reach;
+                    let glow = (1. - d).max(0.).powf(1.6);
+                    let halo = (-(edge - GAP) / 14.).exp() * 0.8;
+                    let mut v = base * (glow + halo);
                     if rippling {
                         let p = secs / RIPPLE.as_secs_f32();
-                        let front = 0.2 + (1. - (1. - p).powi(2)) * 1.1;
-                        let fade = 1. - p;
-                        v += (-((d - front) / 0.08).powi(2)).exp() * fade;
+                        let front = out_expo(p) * 1.2;
+                        v += (-((d - front) / 0.07).powi(2)).exp() * (1. - p);
                     }
                     if phase == Phase::Busy {
                         let front = (secs / BUSY_PERIOD).fract() * 1.2;
@@ -156,6 +204,14 @@ mod tests {
             assert!(ease(0.).abs() < 0.01);
             assert_eq!(ease(1.), 1.);
         }
+    }
+
+    #[test]
+    fn tween_retargets_from_current_value() {
+        let mut t = Tween::new(0.);
+        t.set(1.);
+        t.set(0.);
+        assert!(t.value() < 0.05 && t.moving());
     }
 
     #[test]

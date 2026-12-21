@@ -14,6 +14,8 @@ const SETUP_RECHECK_PENDING: Duration = Duration::from_secs(3);
 const SETUP_RECHECK_DONE: Duration = Duration::from_secs(30);
 /// A status change this soon after a user action is expected and gets no notification.
 const QUIET_AFTER_ACTION: Duration = Duration::from_secs(20);
+/// Longest time the switch shows a target that warp-svc has not reached.
+const PENDING_LIMIT: Duration = Duration::from_secs(15);
 
 #[derive(Default)]
 pub struct Throughput {
@@ -47,7 +49,7 @@ pub struct WarpState {
     pub live: Option<Live>,
     pub details: Option<Details>,
     pub throughput: Throughput,
-    /// Target state while connect or disconnect runs, so the UI answers immediately.
+    /// Target of the last connect or disconnect until warp-svc reaches it.
     pub pending_on: Option<bool>,
     pub busy: bool,
     pub error: Option<SharedString>,
@@ -228,12 +230,12 @@ impl WarpState {
             },
             |s, (acted, setup, polled), cx| {
                 s.busy = false;
-                s.pending_on = None;
                 s.set_setup(setup, cx);
                 if let Some(polled) = polled {
                     s.apply(polled, cx);
                 }
                 if let Err(err) = acted {
+                    s.pending_on = None;
                     s.error = Some(err_text(err));
                 }
             },
@@ -241,6 +243,9 @@ impl WarpState {
     }
 
     pub fn toggle(&mut self, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
         let target = !self.is_on();
         self.pending_on = Some(target);
         self.run(
@@ -307,6 +312,19 @@ impl WarpState {
                 self.notify_change(now, &p.live, cx);
             }
             self.refresh_trace(cx);
+        }
+        // Keep the target until warp-svc reaches it, so the switch never bounces back while
+        // the status passes through Disconnected or Connecting.
+        if let Some(target) = self.pending_on {
+            let reached = if target {
+                p.live.connected()
+            } else {
+                !p.live.wants_on() && !p.live.disconnecting()
+            };
+            let gave_up = self.last_action.is_none_or(|t| t.elapsed() > PENDING_LIMIT);
+            if reached || gave_up {
+                self.pending_on = None;
+            }
         }
         self.live = Some(p.live);
         if let Some(d) = p.details {

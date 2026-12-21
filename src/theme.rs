@@ -1,69 +1,39 @@
 //! Colors, fonts and the small UI components that all screens use.
 
-use std::sync::OnceLock;
-
+use crate::assets::Icon;
 use gpui::{
-    AnyView, App, ClickEvent, Context, Div, ElementId, Hsla, Render, Rgba, SharedString, Stateful,
-    Window, div, prelude::*, px, rgb,
+    AnyView, App, ClickEvent, Context, Div, ElementId, FontWeight, Hsla, Render, Rgba,
+    SharedString, Stateful, Svg, Window, div, prelude::*, px, rgb, svg,
 };
 
 // Dark values of Cloudflare's Kumo design tokens (github.com/cloudflare/kumo),
 // so Rat WARP looks like the other Cloudflare products.
 pub const ORANGE: u32 = 0xf6821f; // text-kumo-brand: connected state and logo
 pub const BLUE: u32 = 0x056dff; // kumo-brand: primary actions
+pub const BLUE_HOVER: u32 = 0x1f7dff;
+pub const BLUE_EDGE: u32 = 0x4a95ff; // light edge that lifts primary buttons
 pub const AMBER: u32 = 0xff8904; // text-kumo-warning: transitions
-pub const BG: u32 = 0x0b0b0b; // kumo-recessed
-pub const SURFACE: u32 = 0x141414; // kumo-base, a bit lighter so cards show without a border ring
-pub const SURFACE_HOVER: u32 = 0x262626; // kumo-fill
-pub const SURFACE_PRESS: u32 = 0x333333; // between kumo-fill and kumo-interact
-pub const BORDER: u32 = 0x262626; // kumo-hairline
-pub const TRACK_OFF: u32 = 0x404040; // kumo-interact
-pub const TEXT: u32 = 0xf5f5f5; // text-kumo-default
-pub const MUTED: u32 = 0xa1a1a1; // text-kumo-subtle
-pub const FAINT: u32 = 0x737373; // text-kumo-placeholder
-pub const RED: u32 = 0xff6467; // text-kumo-danger
-pub const RED_BG: u32 = 0x2a0a0b; // kumo-danger-tint, darkened for long text
-pub const SELECTED_BG: u32 = 0x1f1206; // orange wash behind the selected mode
+pub const BG: u32 = 0x0a0a0a;
+pub const SURFACE: u32 = 0x111111;
+pub const SURFACE_HOVER: u32 = 0x1a1a1a;
+pub const SURFACE_PRESS: u32 = 0x232323;
+pub const BORDER: u32 = 0x1f1f1f; // hairline around panels
+pub const BORDER_STRONG: u32 = 0x2e2e2e; // edge of controls
+pub const BORDER_HOVER: u32 = 0x404040;
+pub const TRACK_OFF: u32 = 0x2e2e2e;
+pub const TEXT: u32 = 0xededed;
+pub const MUTED: u32 = 0xa1a1a1;
+pub const FAINT: u32 = 0x6e6e6e;
+pub const RED: u32 = 0xff6467;
+pub const RED_BG: u32 = 0x2a0a0b;
+pub const SELECTED_BG: u32 = 0x1a1008; // orange wash behind a selected option
+pub const SELECTED_EDGE: u32 = 0x5c3108;
 pub const WHITE: u32 = 0xffffff;
 
-static FONTS: OnceLock<(SharedString, SharedString)> = OnceLock::new();
-
-const UI_FONTS: &[&str] = &["Geist", "Inter", "IBM Plex Sans", "Noto Sans", "Cantarell"];
-const MONO_FONTS: &[&str] = &[
-    "Geist Mono",
-    "JetBrains Mono",
-    "Hack",
-    "DejaVu Sans Mono",
-    "Noto Sans Mono",
-];
-
-/// Picks the first installed UI and mono font. Call once at startup.
-pub fn init_fonts(cx: &App) {
-    let installed = cx.text_system().all_font_names();
-    let pick = |wanted: &[&str], fallback: &str| -> SharedString {
-        wanted
-            .iter()
-            .find(|w| installed.iter().any(|f| f == *w))
-            .copied()
-            .unwrap_or(fallback)
-            .to_string()
-            .into()
-    };
-    FONTS.get_or_init(|| {
-        (
-            pick(UI_FONTS, ".SystemUIFont"),
-            pick(MONO_FONTS, "monospace"),
-        )
-    });
-}
-
-pub fn ui_font() -> SharedString {
-    FONTS.get().map_or(".SystemUIFont".into(), |f| f.0.clone())
-}
-
-pub fn mono_font() -> SharedString {
-    FONTS.get().map_or("monospace".into(), |f| f.1.clone())
-}
+/// Built-in fonts, see [`crate::assets::load_fonts`].
+pub const UI_FONT: &str = "Geist";
+pub const MONO_FONT: &str = "Geist Mono";
+pub const PIXEL_FONT: &str = "Geist Pixel";
 
 pub fn mix(a: u32, b: u32, t: f32) -> Hsla {
     let (a, b): (Rgba, Rgba) = (rgb(a), rgb(b));
@@ -75,6 +45,19 @@ pub fn mix(a: u32, b: u32, t: f32) -> Hsla {
         a: 1.0,
     }
     .into()
+}
+
+pub fn icon(icon: Icon, size: f32, color: u32) -> Svg {
+    svg()
+        .path(icon.path())
+        .flex_none()
+        .size(px(size))
+        .text_color(rgb(color))
+}
+
+/// Icon that takes `hover` color while the pointer is over its `group` parent.
+fn hover_icon(name: Icon, size: f32, color: u32, hover: u32, group: &'static str) -> Svg {
+    icon(name, size, color).group_hover(group, move |s| s.text_color(rgb(hover)))
 }
 
 fn card(header: impl IntoElement) -> Div {
@@ -100,34 +83,34 @@ pub fn section_info(title: &'static str, about: impl Into<SharedString>) -> Div 
         div()
             .flex()
             .items_center()
-            .gap_2()
+            .gap_1p5()
             .child(caption(title))
             .child(info(SharedString::from(format!("info-{title}")), about)),
     )
 }
 
-pub fn caption(text: impl Into<SharedString>) -> impl IntoElement {
+pub fn caption(text: impl Into<SharedString>) -> Div {
     div()
-        .font_family(mono_font())
-        .text_xs()
-        .font_weight(gpui::FontWeight::MEDIUM)
-        .text_color(rgb(MUTED))
+        .font_family(MONO_FONT)
+        .text_size(px(11.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(rgb(FAINT))
         .child(text.into().to_uppercase())
 }
 
 pub fn row(label: impl Into<SharedString>, value: impl Into<SharedString>) -> Div {
-    row_with(label, value, ui_font())
+    row_with(label, value, UI_FONT)
 }
 
 /// Like [`row`], but the value uses the monospace font (IPs, keys).
 pub fn mono_row(label: impl Into<SharedString>, value: impl Into<SharedString>) -> Div {
-    row_with(label, value, mono_font())
+    row_with(label, value, MONO_FONT)
 }
 
 fn row_with(
     label: impl Into<SharedString>,
     value: impl Into<SharedString>,
-    font: SharedString,
+    font: &'static str,
 ) -> Div {
     div()
         .flex()
@@ -146,28 +129,43 @@ fn row_with(
         )
 }
 
-pub fn tile(
-    label: &'static str,
-    value: impl Into<SharedString>,
-    sub: impl Into<SharedString>,
-) -> Div {
+pub struct Stat {
+    pub label: &'static str,
+    pub value: SharedString,
+    pub sub: SharedString,
+}
+
+/// One panel split into equal columns by hairlines. Values use the mono font so digits
+/// keep their width as they change.
+pub fn stats(items: impl IntoIterator<Item = Stat>) -> Div {
     div()
-        .flex_1()
         .flex()
-        .flex_col()
-        .gap_1()
-        .p_3()
-        .rounded_lg()
-        .bg(rgb(BG))
-        .child(div().text_xs().text_color(rgb(MUTED)).child(label))
-        .child(
+        .rounded_xl()
+        .bg(rgb(SURFACE))
+        .border_1()
+        .border_color(rgb(BORDER))
+        .children(items.into_iter().enumerate().map(|(i, s)| {
             div()
-                .text_lg()
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(rgb(TEXT))
-                .child(value.into()),
-        )
-        .child(div().text_xs().text_color(rgb(FAINT)).child(sub.into()))
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .px_3()
+                .py_3()
+                .when(i > 0, |d| d.border_l_1().border_color(rgb(BORDER)))
+                .child(caption(s.label))
+                .child(
+                    div()
+                        .font_family(MONO_FONT)
+                        .text_sm()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(rgb(TEXT))
+                        .text_ellipsis()
+                        .child(s.value),
+                )
+                .child(div().text_xs().text_color(rgb(FAINT)).child(s.sub))
+        }))
 }
 
 pub fn empty(text: impl Into<SharedString>) -> Div {
@@ -197,39 +195,40 @@ pub fn rate(bytes_per_sec: f64) -> String {
     format!("{}/s", bytes(bytes_per_sec.max(0.0) as u64))
 }
 
-fn button_base(
-    id: impl Into<ElementId>,
-    label: impl Into<SharedString>,
-    enabled: bool,
-) -> Stateful<Div> {
+fn button_base(id: impl Into<ElementId>, enabled: bool) -> Stateful<Div> {
     div()
         .id(id)
         .flex_none()
-        .h(px(34.))
+        .h(px(32.))
         .flex()
         .items_center()
         .justify_center()
+        .gap_1p5()
         .rounded_lg()
+        .border_1()
         .text_sm()
+        .font_weight(FontWeight::MEDIUM)
         .when(enabled, |d| d.cursor_pointer())
         .when(!enabled, |d| d.opacity(0.5))
-        .child(label.into())
 }
 
+/// Quiet button with a hairline edge. `icon` sits before the label.
 pub fn button(
     id: impl Into<ElementId>,
+    icon_name: Option<Icon>,
     label: impl Into<SharedString>,
     enabled: bool,
 ) -> Stateful<Div> {
-    button_base(id, label, enabled)
+    button_base(id, enabled)
         .px_3()
-        .font_weight(gpui::FontWeight::MEDIUM)
-        .bg(rgb(SURFACE_PRESS))
-        .border_1()
-        .border_color(rgb(BORDER))
+        .bg(rgb(SURFACE))
+        .border_color(rgb(BORDER_STRONG))
+        .text_color(rgb(TEXT))
+        .when_some(icon_name, |d, i| d.pl_2p5().child(icon(i, 14., MUTED)))
+        .child(label.into())
         .when(enabled, |d| {
-            d.hover(|s| s.bg(rgb(SURFACE_HOVER)).border_color(rgb(FAINT)))
-                .active(|s| s.bg(rgb(BG)))
+            d.hover(|s| s.bg(rgb(SURFACE_HOVER)).border_color(rgb(BORDER_HOVER)))
+                .active(|s| s.bg(rgb(SURFACE_PRESS)))
         })
 }
 
@@ -239,14 +238,39 @@ pub fn primary_button(
     label: impl Into<SharedString>,
     enabled: bool,
 ) -> Stateful<Div> {
-    button_base(id, label, enabled)
+    button_base(id, enabled)
         .px_4()
-        .font_weight(gpui::FontWeight::SEMIBOLD)
         .bg(rgb(BLUE))
+        .border_color(rgb(BLUE_EDGE))
         .text_color(rgb(WHITE))
+        .shadow_sm()
+        .child(label.into())
         .when(enabled, |d| {
-            d.hover(|s| s.opacity(0.9)).active(|s| s.opacity(0.75))
+            d.hover(|s| s.bg(rgb(BLUE_HOVER)))
+                .active(|s| s.opacity(0.8))
         })
+}
+
+/// Square button that shows only an icon. `label` is its tooltip.
+pub fn icon_button(
+    id: impl Into<ElementId>,
+    icon_name: Icon,
+    label: &'static str,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_none()
+        .size(px(32.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_lg()
+        .cursor_pointer()
+        .group("icon-button")
+        .hover(|s| s.bg(rgb(SURFACE_HOVER)))
+        .active(|s| s.bg(rgb(SURFACE_PRESS)))
+        .tooltip(tip(label))
+        .child(hover_icon(icon_name, 16., MUTED, TEXT, "icon-button"))
 }
 
 pub fn code_block(text: &str) -> Div {
@@ -256,7 +280,7 @@ pub fn code_block(text: &str) -> Div {
         .bg(rgb(BG))
         .border_1()
         .border_color(rgb(BORDER))
-        .font_family(mono_font())
+        .font_family(MONO_FONT)
         .text_xs()
         .text_color(rgb(MUTED))
         .children(text.lines().map(|l| div().child(l.to_string())))
@@ -284,10 +308,12 @@ where
 {
     div()
         .flex()
-        .p_1()
-        .gap_1()
+        .p(px(3.))
+        .gap(px(3.))
         .rounded_lg()
         .bg(rgb(BG))
+        .border_1()
+        .border_color(rgb(BORDER))
         .children(options.iter().map(|&(value, label)| {
             let active = current == value;
             div()
@@ -295,13 +321,20 @@ where
                 .flex_1()
                 .flex()
                 .justify_center()
-                .py_1()
+                .py(px(5.))
                 .rounded_md()
+                .border_1()
                 .text_sm()
-                .when(active, |d| d.bg(rgb(SURFACE_PRESS)).text_color(rgb(TEXT)))
-                .when(!active, |d| d.text_color(rgb(MUTED)))
+                .when(active, |d| {
+                    d.bg(rgb(SURFACE_PRESS))
+                        .border_color(rgb(BORDER_STRONG))
+                        .text_color(rgb(TEXT))
+                        .font_weight(FontWeight::MEDIUM)
+                })
                 .when(!active, |d| {
-                    d.cursor_pointer()
+                    d.border_color(gpui::transparent_black())
+                        .text_color(rgb(MUTED))
+                        .cursor_pointer()
                         .hover(|s| s.text_color(rgb(TEXT)))
                         .on_click(on_pick(value))
                 })
@@ -316,14 +349,14 @@ pub fn toggle_row(
     on_toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Stateful<Div> {
     let track = div()
-        .w(px(34.))
-        .h(px(20.))
+        .w(px(32.))
+        .h(px(18.))
         .p(px(2.))
         .rounded_full()
         .flex()
         .when(on, |d| d.justify_end())
         .bg(rgb(if on { ORANGE } else { TRACK_OFF }))
-        .child(div().size(px(16.)).rounded_full().bg(rgb(WHITE)));
+        .child(div().size(px(14.)).rounded_full().bg(rgb(WHITE)));
     div()
         .id(id)
         .flex()
@@ -342,13 +375,16 @@ fn remove_button(
 ) -> impl IntoElement {
     div()
         .id(id)
-        .px_1()
-        .rounded_sm()
-        .text_color(rgb(FAINT))
+        .size(px(20.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_md()
         .cursor_pointer()
-        .hover(|s| s.text_color(rgb(RED)).bg(rgb(RED_BG)))
+        .group("remove")
+        .hover(|s| s.bg(rgb(RED_BG)))
         .on_click(on_remove)
-        .child("✕")
+        .child(hover_icon(Icon::Close, 12., FAINT, RED, "remove"))
 }
 
 pub fn removable_row(
@@ -360,11 +396,14 @@ pub fn removable_row(
         .flex()
         .items_center()
         .gap_3()
+        .pt_3()
+        .border_t_1()
+        .border_color(rgb(BORDER))
         .text_sm()
         .child(
             div()
                 .flex_1()
-                .font_family(mono_font())
+                .font_family(MONO_FONT)
                 .child(value.to_string()),
         )
         .child(div().text_color(rgb(FAINT)).child(description.to_string()))
@@ -379,13 +418,15 @@ pub fn chip(
         .flex()
         .items_center()
         .gap_1()
-        .pl_2()
-        .pr_1()
-        .py(px(2.))
-        .rounded_full()
+        .pl_2p5()
+        .pr_0p5()
+        .py_0p5()
+        .rounded_md()
         .bg(rgb(BG))
+        .border_1()
+        .border_color(rgb(BORDER_STRONG))
         .text_xs()
-        .font_family(mono_font())
+        .font_family(MONO_FONT)
         .text_color(rgb(MUTED))
         .child(value.to_string())
         .child(remove_button(format!("rm-{value}").into(), on_remove))
@@ -397,14 +438,14 @@ impl Render for Tip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
             .max_w(px(280.))
-            .px_3()
-            .py_2()
-            .rounded_lg()
-            .bg(rgb(SURFACE_PRESS))
+            .px_2p5()
+            .py_1p5()
+            .rounded_md()
+            .bg(rgb(SURFACE_HOVER))
             .border_1()
-            .border_color(rgb(BORDER))
-            .shadow_md()
-            .font_family(ui_font())
+            .border_color(rgb(BORDER_STRONG))
+            .shadow_lg()
+            .font_family(UI_FONT)
             .text_xs()
             .text_color(rgb(TEXT))
             .child(self.0.clone())
@@ -417,24 +458,14 @@ pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> A
     move |_, cx| cx.new(|_| Tip(text.clone())).into()
 }
 
-/// Small "i" badge that explains something on hover.
+/// Small info icon that explains something on hover.
 pub fn info(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful<Div> {
     div()
         .id(id)
-        .size(px(16.))
         .flex_none()
-        .rounded_full()
-        .border_1()
-        .border_color(rgb(FAINT))
-        .flex()
-        .items_center()
-        .justify_center()
-        .text_size(px(10.))
-        .text_color(rgb(MUTED))
-        .cursor_default()
-        .hover(|s| s.border_color(rgb(MUTED)).text_color(rgb(TEXT)))
+        .group("info")
         .tooltip(tip(text))
-        .child("i")
+        .child(hover_icon(Icon::Info, 13., FAINT, TEXT, "info"))
 }
 
 #[cfg(test)]
