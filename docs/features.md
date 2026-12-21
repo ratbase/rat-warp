@@ -11,8 +11,10 @@ off. A state change sends a ripple through the grid, and the dots pulse amber wh
 
 ## Settings
 
-Each topic has its own page. Hover over a mode or the **i** next to a heading to read an
-explanation. Rat WARP hides the settings that your Zero Trust organization controls.
+Settings open in the same window, so the window keeps its size. A narrow window shows only the
+page icons in the sidebar. Hover over an icon, a mode or the **i** next to a heading to read an
+explanation. On the Mode page, options that your Zero Trust organization controls show but are
+dimmed. Rat WARP hides the other settings that your organization controls.
 
 | Page | What you can do |
 | --- | --- |

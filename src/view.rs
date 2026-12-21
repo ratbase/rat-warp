@@ -8,7 +8,7 @@ use crate::setup::{self, InstallPlan};
 use crate::speedtest::{self, TRACE_KEYS};
 use crate::state::{SpeedTest, WarpState};
 use crate::theme::*;
-use crate::warp::{self, Details, Tunnel};
+use crate::warp::{self, Details};
 use gpui::{
     Animation, AnimationExt, AnyElement, App, ClickEvent, ClipboardItem, Context, Div, Entity,
     FontWeight, Pixels, SharedString, Size, Stateful, Subscription, Window, div, prelude::*, px,
@@ -17,6 +17,8 @@ use gpui::{
 use std::time::{Duration, Instant};
 
 const SIDEBAR_W: f32 = 200.;
+/// Below this window width the sidebar shows only icons.
+const COMPACT_BELOW: f32 = 640.;
 const CONTENT_MAX_W: f32 = 640.;
 const HOME_MAX_W: f32 = 460.;
 const FIELD_H: f32 = 190.;
@@ -175,7 +177,7 @@ impl MainView {
 
         Self {
             state,
-            page: Self::initial_page(),
+            page: Page::from_env(),
             phase: Phase::Off,
             phase_changed: Instant::now(),
             knob: Tween::new(0.),
@@ -190,22 +192,11 @@ impl MainView {
         }
     }
 
-    /// Window size that fits the home screen or a settings page.
-    pub fn size_for(page: Option<Page>) -> Size<Pixels> {
-        match page {
-            None => size(px(420.), px(700.)),
-            Some(_) => size(px(760.), px(640.)),
-        }
+    pub fn window_size() -> Size<Pixels> {
+        size(px(440.), px(700.))
     }
 
-    pub fn initial_page() -> Option<Page> {
-        Page::from_env()
-    }
-
-    fn go(&mut self, page: Option<Page>, window: &mut Window, cx: &mut Context<Self>) {
-        if page.is_some() != self.page.is_some() {
-            window.resize(Self::size_for(page));
-        }
+    fn go(&mut self, page: Option<Page>, cx: &mut Context<Self>) {
         self.page = page;
         self.confirm_delete = false;
         cx.notify();
@@ -279,7 +270,7 @@ impl MainView {
 
         let top = div().flex().justify_end().child(
             icon_button("open-settings", Icon::Settings, "Settings")
-                .on_click(cx.listener(|this, _, window, cx| this.go(Some(Page::Mode), window, cx))),
+                .on_click(cx.listener(|this, _, _, cx| this.go(Some(Page::Mode), cx))),
         );
 
         let hero = div()
@@ -312,31 +303,14 @@ impl MainView {
             )
             .child(div().text_sm().text_color(rgb(MUTED)).child(detail));
 
-        let tunnel = s.live.as_ref().and_then(|l| l.tunnel.clone());
-        let t = tunnel.clone().unwrap_or_default();
-        let Tunnel {
-            latency_ms,
-            bytes_sent,
-            bytes_received,
-        } = t;
+        let tunnel = s.live.as_ref().and_then(|l| l.tunnel.as_ref());
+        let latency = tunnel
+            .and_then(|t| t.latency_ms)
+            .map_or("–".into(), |ms| format!("{ms} ms"));
         let traffic = stats([
-            Stat {
-                label: "Down",
-                value: rate(s.throughput.down).into(),
-                sub: format!("{} total", bytes(bytes_received)).into(),
-            },
-            Stat {
-                label: "Up",
-                value: rate(s.throughput.up).into(),
-                sub: format!("{} total", bytes(bytes_sent)).into(),
-            },
-            Stat {
-                label: "Latency",
-                value: latency_ms
-                    .map_or("–".into(), |ms| format!("{ms} ms"))
-                    .into(),
-                sub: "to the edge".into(),
-            },
+            ("Down", rate(s.throughput.down)),
+            ("Up", rate(s.throughput.up)),
+            ("Latency", latency),
         ])
         .when(tunnel.is_none(), |d| d.opacity(0.5));
 
@@ -373,7 +347,8 @@ impl MainView {
     fn render_sidebar(
         &self,
         current: Page,
-        account: Option<String>,
+        account: Option<(&'static str, Option<String>)>,
+        compact: bool,
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let item = |id: &'static str, icon_name: Icon, label: &'static str, active: bool| {
@@ -383,7 +358,7 @@ impl MainView {
                 .items_center()
                 .gap_2p5()
                 .h(px(32.))
-                .px_2p5()
+                .px(px(9.))
                 .rounded_lg()
                 .text_sm()
                 .cursor_pointer()
@@ -393,7 +368,8 @@ impl MainView {
                         i.group_hover("nav", |st| st.text_color(rgb(MUTED)))
                     }),
                 )
-                .child(label)
+                .when(compact, |d| d.tooltip(tip(label)))
+                .when(!compact, |d| d.child(label))
                 .when(active, |d| {
                     d.bg(rgb(SURFACE_HOVER))
                         .text_color(rgb(TEXT))
@@ -406,7 +382,7 @@ impl MainView {
         };
 
         div()
-            .w(px(SIDEBAR_W))
+            .w(px(if compact { 58. } else { SIDEBAR_W }))
             .flex_none()
             .h_full()
             .flex()
@@ -418,31 +394,46 @@ impl MainView {
             .border_color(rgb(BORDER))
             .child(
                 item("back", Icon::Back, "Back", false)
-                    .on_click(cx.listener(|this, _, window, cx| this.go(None, window, cx))),
+                    .on_click(cx.listener(|this, _, _, cx| this.go(None, cx))),
             )
-            .child(caption("Settings").px_2p5().pt_4().pb_2())
+            .child(
+                div()
+                    .h(px(1.))
+                    .my_3()
+                    .bg(rgb(BORDER))
+                    .when(!compact, |d| d.invisible()),
+            )
             .children(Page::ALL.into_iter().map(|page| {
-                item(page.label(), page.icon(), page.label(), page == current).on_click(
-                    cx.listener(move |this, _, window, cx| this.go(Some(page), window, cx)),
-                )
+                item(page.label(), page.icon(), page.label(), page == current)
+                    .on_click(cx.listener(move |this, _, _, cx| this.go(Some(page), cx)))
             }))
             .child(div().flex_1())
-            .children(account.map(|a| {
-                div()
-                    .mx_2p5()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(rgb(BORDER))
-                    .font_family(MONO_FONT)
-                    .text_xs()
-                    .text_color(rgb(FAINT))
-                    .text_ellipsis()
-                    .child(a)
-            }))
+            .when(!compact, |d| {
+                d.children(account.map(|(plan, org)| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .px(px(9.))
+                        .pt_3()
+                        .border_t_1()
+                        .border_color(rgb(BORDER))
+                        .child(caption(plan))
+                        .children(org.map(|o| {
+                            div()
+                                .text_sm()
+                                .text_color(rgb(MUTED))
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .child(o)
+                        }))
+                }))
+            })
     }
 
     fn render_mode(&self, s: &WarpState, d: &Details) -> AnyElement {
         let current = d.mode.as_deref();
+        let locked = !d.mode_switch_allowed;
         let modes = if d.mode_switch_allowed {
             section("Connection mode")
         } else {
@@ -454,42 +445,38 @@ impl MainView {
                 ),
             )
         }
-        .children(
-            MODES
-                .iter()
-                .filter(|m| d.mode_switch_allowed || current == Some(m.id))
-                .map(|m| {
-                    let active = current == Some(m.id);
-                    let id = m.id;
-                    div()
-                        .id(m.id)
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .h(px(40.))
-                        .px_3()
-                        .rounded_lg()
-                        .border_1()
-                        .text_sm()
-                        .when(active, |d| {
-                            d.bg(rgb(SELECTED_BG))
-                                .border_color(rgb(SELECTED_EDGE))
-                                .font_weight(FontWeight::MEDIUM)
-                        })
-                        .when(!active, |d| {
-                            d.border_color(gpui::transparent_black())
-                                .text_color(rgb(MUTED))
-                        })
-                        .tooltip(tip(m.blurb))
-                        .when(!active && !s.busy, |d| {
-                            d.cursor_pointer()
-                                .hover(|st| st.bg(rgb(SURFACE_HOVER)).text_color(rgb(TEXT)))
-                                .on_click(act(&self.state, move || warp::set_mode(id)))
-                        })
-                        .child(radio(active))
-                        .child(m.title)
-                }),
-        );
+        .children(MODES.iter().map(|m| {
+            let active = current == Some(m.id);
+            let id = m.id;
+            div()
+                .id(m.id)
+                .flex()
+                .items_center()
+                .gap_3()
+                .h(px(40.))
+                .px_3()
+                .rounded_lg()
+                .border_1()
+                .text_sm()
+                .when(active, |d| {
+                    d.bg(rgb(SELECTED_BG))
+                        .border_color(rgb(SELECTED_EDGE))
+                        .font_weight(FontWeight::MEDIUM)
+                })
+                .when(!active, |d| {
+                    d.border_color(gpui::transparent_black())
+                        .text_color(rgb(MUTED))
+                })
+                .tooltip(tip(m.blurb))
+                .when(!active && locked, |d| d.opacity(0.4))
+                .when(!active && !locked && !s.busy, |d| {
+                    d.cursor_pointer()
+                        .hover(|st| st.bg(rgb(SURFACE_HOVER)).text_color(rgb(TEXT)))
+                        .on_click(act(&self.state, move || warp::set_mode(id)))
+                })
+                .child(radio(active))
+                .child(m.title)
+        }));
 
         let protocol = ["MASQUE", "WireGuard"]
             .into_iter()
@@ -499,21 +486,23 @@ impl MainView {
                     .is_some_and(|cur| cur.eq_ignore_ascii_case(p))
             })
             .unwrap_or_default();
-        let tunnel = section_info(
-            "Tunnel protocol",
-            "MASQUE runs over HTTP/3 and passes most firewalls. WireGuard is the older UDP protocol.",
-        )
-        .child(segmented(
+        let about = if d.is_consumer() {
+            "MASQUE runs over HTTP/3 and passes most firewalls. WireGuard is the older UDP protocol.".into()
+        } else {
+            format!(
+                "Managed by {}. Only your admin can change it.",
+                s.org_label()
+            )
+        };
+        let tunnel = section_info("Tunnel protocol", about).child(segmented(
             "protocol",
             &[("MASQUE", "MASQUE"), ("WireGuard", "WireGuard")],
             protocol,
+            d.is_consumer(),
             |v| act(&self.state, move || warp::set_protocol(v)),
         ));
 
-        stack()
-            .child(modes)
-            .when(d.is_consumer(), |p| p.child(tunnel))
-            .into_any_element()
+        stack().child(modes).child(tunnel).into_any_element()
     }
 
     fn render_split(&self, d: &Details) -> AnyElement {
@@ -550,6 +539,7 @@ impl MainView {
                 ("full", "Malware + adult"),
             ],
             d.families.as_deref().unwrap_or_default(),
+            true,
             |v| act(&self.state, move || warp::set_families(v)),
         ));
 
@@ -658,11 +648,8 @@ impl MainView {
                 ),
         )
         .map(|sec| match &s.speed {
-            SpeedTest::Done(r) => sec.child(stats([
-                Stat { label: "Latency", value: r.latency().into(), sub: "median of 7".into() },
-                Stat { label: "Down", value: r.down().into(), sub: "25 MB".into() },
-                Stat { label: "Up", value: r.up().into(), sub: "8 MB".into() },
-            ]).bg(rgb(BG))),
+            SpeedTest::Done(r) => sec.child(
+                stats([("Latency", r.latency()), ("Down", r.down()), ("Up", r.up())]).bg(rgb(BG))),
             SpeedTest::Failed(err) => sec.child(div().text_sm().text_color(rgb(RED)).child(err.clone())),
             _ => sec,
         });
@@ -753,7 +740,13 @@ impl MainView {
             .into_any_element()
     }
 
-    fn render_settings(&self, s: &WarpState, page: Page, cx: &Context<Self>) -> impl IntoElement {
+    fn render_settings(
+        &self,
+        s: &WarpState,
+        page: Page,
+        compact: bool,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
         let body = match (page, s.details.as_ref()) {
             (Page::Diagnostics, _) => self.render_diagnostics(s, cx),
             (_, None) => empty("Loading…").into_any_element(),
@@ -763,20 +756,20 @@ impl MainView {
             (Page::Networks, Some(d)) => self.render_networks(d),
             (Page::Account, Some(d)) => self.render_account(d, cx),
         };
-        let account = s
-            .details
-            .as_ref()
-            .map(|d| match (&d.organization, d.is_consumer()) {
-                (Some(org), _) => format!("Zero Trust · {org}"),
-                (None, false) => "Zero Trust".into(),
-                (None, true) => "WARP".into(),
-            });
+        let account = s.details.as_ref().map(|d| {
+            let plan = if d.is_consumer() {
+                "WARP"
+            } else {
+                "Zero Trust"
+            };
+            (plan, d.organization.clone())
+        });
 
         div()
             .flex_1()
             .h_full()
             .flex()
-            .child(self.render_sidebar(page, account, cx))
+            .child(self.render_sidebar(page, account, compact, cx))
             .child(scroll_page(
                 "content",
                 CONTENT_MAX_W,
@@ -928,7 +921,13 @@ impl Render for MainView {
         let body = if s.needs_setup() {
             self.render_setup(s, cx).into_any_element()
         } else if let Some(page) = self.page {
-            self.render_settings(s, page, cx).into_any_element()
+            self.render_settings(
+                s,
+                page,
+                window.viewport_size().width < px(COMPACT_BELOW),
+                cx,
+            )
+            .into_any_element()
         } else {
             self.render_home(s, cx).into_any_element()
         };

@@ -129,22 +129,16 @@ fn row_with(
         )
 }
 
-pub struct Stat {
-    pub label: &'static str,
-    pub value: SharedString,
-    pub sub: SharedString,
-}
-
 /// One panel split into equal columns by hairlines. Values use the mono font so digits
 /// keep their width as they change.
-pub fn stats(items: impl IntoIterator<Item = Stat>) -> Div {
+pub fn stats(items: impl IntoIterator<Item = (&'static str, String)>) -> Div {
     div()
         .flex()
         .rounded_xl()
         .bg(rgb(SURFACE))
         .border_1()
         .border_color(rgb(BORDER))
-        .children(items.into_iter().enumerate().map(|(i, s)| {
+        .children(items.into_iter().enumerate().map(|(i, (label, value))| {
             div()
                 .flex_1()
                 .min_w_0()
@@ -154,7 +148,7 @@ pub fn stats(items: impl IntoIterator<Item = Stat>) -> Div {
                 .px_3()
                 .py_3()
                 .when(i > 0, |d| d.border_l_1().border_color(rgb(BORDER)))
-                .child(caption(s.label))
+                .child(caption(label))
                 .child(
                     div()
                         .font_family(MONO_FONT)
@@ -162,9 +156,8 @@ pub fn stats(items: impl IntoIterator<Item = Stat>) -> Div {
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(rgb(TEXT))
                         .text_ellipsis()
-                        .child(s.value),
+                        .child(value),
                 )
-                .child(div().text_xs().text_color(rgb(FAINT)).child(s.sub))
         }))
 }
 
@@ -301,6 +294,7 @@ pub fn segmented<H>(
     id: &'static str,
     options: &[(&'static str, &'static str)],
     current: &str,
+    enabled: bool,
     on_pick: impl Fn(&'static str) -> H,
 ) -> Div
 where
@@ -314,6 +308,7 @@ where
         .bg(rgb(BG))
         .border_1()
         .border_color(rgb(BORDER))
+        .when(!enabled, |d| d.opacity(0.4))
         .children(options.iter().map(|&(value, label)| {
             let active = current == value;
             div()
@@ -334,7 +329,9 @@ where
                 .when(!active, |d| {
                     d.border_color(gpui::transparent_black())
                         .text_color(rgb(MUTED))
-                        .cursor_pointer()
+                })
+                .when(!active && enabled, |d| {
+                    d.cursor_pointer()
                         .hover(|s| s.text_color(rgb(TEXT)))
                         .on_click(on_pick(value))
                 })

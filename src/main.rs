@@ -27,7 +27,7 @@ fn open_window(state: &Entity<WarpState>, cx: &mut App) {
         return;
     }
     let state = state.clone();
-    let bounds = Bounds::centered(None, MainView::size_for(MainView::initial_page()), cx);
+    let bounds = Bounds::centered(None, MainView::window_size(), cx);
     cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
