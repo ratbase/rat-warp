@@ -5,6 +5,7 @@ use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
 use std::io::{BufRead, BufReader};
 use std::net::IpAddr;
+use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -79,6 +80,8 @@ pub struct Details {
     pub trusted_wifi: bool,
     pub trusted_ethernet: bool,
     pub trusted_ssids: Vec<String>,
+    /// Whether Cloudflare's own tray app may run. `None` when it is not installed.
+    pub official_app: Option<bool>,
 }
 
 impl Details {
@@ -87,6 +90,53 @@ impl Details {
         self.account_type.as_deref() != Some("team")
     }
 }
+
+/// Families filter values and their labels.
+pub const FAMILIES: &[(&str, &str)] = &[("off", "Off"), ("malware", "Malware"), ("full", "Strict")];
+
+pub struct Mode {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub blurb: &'static str,
+}
+
+pub const MODES: &[Mode] = &[
+    Mode {
+        id: "warp+doh",
+        title: "WARP + DNS over HTTPS",
+        blurb: "Everything goes through Cloudflare, and website lookups are encrypted. Best for most people.",
+    },
+    Mode {
+        id: "warp+dot",
+        title: "WARP + DNS over TLS",
+        blurb: "Like WARP + DNS over HTTPS, with a different encryption for lookups. Try it if that one is blocked.",
+    },
+    Mode {
+        id: "warp",
+        title: "WARP",
+        blurb: "Everything goes through Cloudflare, including website lookups.",
+    },
+    Mode {
+        id: "tunnel_only",
+        title: "Tunnel only",
+        blurb: "Traffic goes through Cloudflare, but website lookups use your own DNS server.",
+    },
+    Mode {
+        id: "doh",
+        title: "DNS only (HTTPS)",
+        blurb: "Only website lookups are protected, through 1.1.1.1. Other traffic goes out as usual.",
+    },
+    Mode {
+        id: "dot",
+        title: "DNS only (TLS)",
+        blurb: "Like DNS only (HTTPS), with a different encryption for lookups.",
+    },
+    Mode {
+        id: "proxy",
+        title: "Local proxy",
+        blurb: "Only apps you set to use the proxy on 127.0.0.1 go through WARP. Everything else is unchanged.",
+    },
+];
 
 #[derive(Debug)]
 pub struct Poll {
@@ -234,6 +284,7 @@ fn details() -> Details {
         trusted_wifi: bool_at(s, "/disable_for_wifi"),
         trusted_ethernet: bool_at(s, "/disable_for_ethernet"),
         trusted_ssids: entries(Some(&ssids)).into_iter().map(|e| e.value).collect(),
+        official_app: official_app(),
     }
 }
 
@@ -253,6 +304,40 @@ fn families_from(settings: &str) -> &'static str {
     }
 }
 
+const OFFICIAL_APP: &str = "warp-taskbar.service";
+
+fn official_app() -> Option<bool> {
+    let out = Command::new("systemctl")
+        .args(["--user", "is-enabled", OFFICIAL_APP])
+        .output()
+        .ok()?;
+    match String::from_utf8_lossy(&out.stdout).trim() {
+        "not-found" | "" => None,
+        state => Some(!state.starts_with("masked")),
+    }
+}
+
+/// Cloudflare's tray app opens its window each time WARP connects or disconnects, and
+/// D-Bus starts it again after you quit it. Masking the user unit is the only way to keep
+/// it closed, and unmasking undoes that.
+pub fn set_official_app(on: bool) -> Result<()> {
+    let args: &[&str] = if on {
+        &["--user", "unmask", OFFICIAL_APP]
+    } else {
+        &["--user", "mask", "--now", OFFICIAL_APP]
+    };
+    let out = Command::new("systemctl").args(args).output()?;
+    if !out.status.success() {
+        bail!("{}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    if on {
+        Command::new("systemctl")
+            .args(["--user", "start", OFFICIAL_APP])
+            .status()?;
+    }
+    Ok(())
+}
+
 pub fn poll(with_details: bool) -> Result<Poll> {
     let live = live()?;
     let details = with_details.then(details);
@@ -262,11 +347,19 @@ pub fn poll(with_details: bool) -> Result<Poll> {
 /// Blocks forever. Calls `on_event` each time warp-svc reports a status change.
 pub fn listen(on_event: impl Fn()) {
     loop {
-        let child = Command::new("warp-cli")
-            .args(["--accept-tos", "-l", "status"])
+        let mut cmd = Command::new("warp-cli");
+        cmd.args(["--accept-tos", "-l", "status"])
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn();
+            .stderr(Stdio::null());
+        // Ends the listener with Rat WARP, so restarts don't leave it running.
+        // SAFETY: prctl is async-signal-safe and touches only the child.
+        unsafe {
+            cmd.pre_exec(|| {
+                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+                Ok(())
+            });
+        }
+        let child = cmd.spawn();
         if let Ok(mut child) = child {
             if let Some(out) = child.stdout.take() {
                 for _ in BufReader::new(out).lines().map_while(Result::ok) {

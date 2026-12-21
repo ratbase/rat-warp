@@ -68,7 +68,21 @@ fn start(cx: &mut App) -> Entity<WarpState> {
             while let Ok(cmd) = commands.recv().await {
                 cx.update(|cx| match cmd {
                     TrayCommand::Open => open_window(&state, cx),
+                    TrayCommand::Settings => {
+                        open_window(&state, cx);
+                        for w in cx.windows() {
+                            if let Some(w) = w.downcast::<MainView>() {
+                                w.update(cx, |v, _, cx| v.open_settings(cx)).ok();
+                            }
+                        }
+                    }
                     TrayCommand::Toggle => state.update(cx, |s, cx| s.toggle(cx)),
+                    TrayCommand::Mode(mode) => {
+                        state.update(cx, |s, cx| s.run(move || warp::set_mode(mode), cx))
+                    }
+                    TrayCommand::Families(v) => {
+                        state.update(cx, |s, cx| s.run(move || warp::set_families(v), cx))
+                    }
                     TrayCommand::Quit => cx.quit(),
                 });
             }

@@ -219,6 +219,7 @@ impl WarpState {
         self.busy = true;
         self.error = None;
         self.last_action = Some(Instant::now());
+        self.sync_tray(cx);
         cx.notify();
         Self::background(
             cx,
@@ -238,6 +239,7 @@ impl WarpState {
                     s.pending_on = None;
                     s.error = Some(err_text(err));
                 }
+                s.sync_tray(cx);
             },
         );
     }
@@ -357,12 +359,33 @@ impl WarpState {
         let Some(tray) = self.tray.clone() else {
             return;
         };
+        let (title, _, reason) = crate::view::status_line(self);
+        let d = self.details.as_ref();
+        let mode = d.and_then(|d| d.mode.clone());
+        let connected = self.live.as_ref().is_some_and(Live::connected);
+        let latency = self
+            .live
+            .as_ref()
+            .and_then(|l| l.tunnel.as_ref()?.latency_ms);
+        let detail = match (&mode, latency) {
+            (Some(m), Some(ms)) if connected => {
+                Some(format!("{} · {ms} ms", crate::view::mode_title(m)))
+            }
+            (Some(m), None) if connected => Some(crate::view::mode_title(m).to_string()),
+            _ => reason,
+        };
         let status = TrayStatus {
-            connected: self.live.as_ref().is_some_and(Live::connected),
-            label: self
-                .live
-                .as_ref()
-                .map_or("Checking".into(), |l| l.status.clone()),
+            on: self.is_on(),
+            connected,
+            busy: self.busy || self.pending_on.is_some(),
+            title: title.into(),
+            detail,
+            mode,
+            mode_locked: d.is_some_and(|d| !d.mode_switch_allowed),
+            switch_locked: d.is_some_and(|d| d.switch_locked),
+            families: d
+                .filter(|d| d.is_consumer())
+                .and_then(|d| d.families.clone()),
         };
         cx.background_executor()
             .spawn(async move { tray.set_status(status) })

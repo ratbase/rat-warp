@@ -31,13 +31,20 @@ dimmed. Rat WARP hides the other settings that your organization controls.
 | DNS | See the query count, set the Families filter and edit the fallback domains. |
 | Networks | See the active interface and set the trusted networks, where WARP turns off. |
 | Diagnostics | Run a speed test against `speed.cloudflare.com` and copy the result. See what Cloudflare's trace reports for this device. |
-| Account | See the plan and organization. Copy the device ID and public key. |
+| Account | See the plan and organization. Copy the device ID and public key. Stop the Cloudflare One app from opening on every connect. |
 | About | A short intro, the version, and links to the source code and issues. |
 
 ## Tray and notifications
 
-The tray menu has Connect or Disconnect, Open and Quit. When you close the window, Rat WARP stays
-in the tray. If WARP disconnects or reconnects without your action, you get a notification.
+The tray menu shows the status, the mode and the latency. From it you can connect or disconnect,
+pick a mode or a Families filter, open the window or go straight to settings. Options the
+organization locks are greyed out. When you close the window, Rat WARP stays in the tray. If WARP disconnects or reconnects without your action, you get a notification.
+
+## Cloudflare One app
+
+The official package also installs Cloudflare's own tray app. It opens its window every time WARP
+connects or disconnects, and D-Bus starts it again after you quit it. The Account page can turn it
+off. This runs `systemctl --user mask --now warp-taskbar.service`, and turning it back on unmasks it.
 
 ## Setup
 

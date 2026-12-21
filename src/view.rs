@@ -9,7 +9,7 @@ use crate::speedtest::{self, TRACE_KEYS};
 use crate::state::{SpeedTest, WarpState};
 use crate::terms;
 use crate::theme::*;
-use crate::warp::{self, Details};
+use crate::warp::{self, Details, MODES};
 use gpui::{
     Animation, AnimationExt, AnyElement, App, ClickEvent, ClipboardItem, Context, Div, Entity,
     FontWeight, Pixels, SharedString, Size, Stateful, Subscription, Window, div, prelude::*, px,
@@ -26,50 +26,6 @@ const FIELD_H: f32 = 190.;
 const SETUP_MAX_W: f32 = 480.;
 
 const LOGO_TXT: &str = include_str!("../assets/logo.txt");
-
-struct Mode {
-    id: &'static str,
-    title: &'static str,
-    blurb: &'static str,
-}
-
-const MODES: &[Mode] = &[
-    Mode {
-        id: "warp+doh",
-        title: "WARP + DNS over HTTPS",
-        blurb: "Everything goes through Cloudflare, and website lookups are encrypted. Best for most people.",
-    },
-    Mode {
-        id: "warp+dot",
-        title: "WARP + DNS over TLS",
-        blurb: "Like WARP + DNS over HTTPS, with a different encryption for lookups. Try it if that one is blocked.",
-    },
-    Mode {
-        id: "warp",
-        title: "WARP",
-        blurb: "Everything goes through Cloudflare, including website lookups.",
-    },
-    Mode {
-        id: "tunnel_only",
-        title: "Tunnel only",
-        blurb: "Traffic goes through Cloudflare, but website lookups use your own DNS server.",
-    },
-    Mode {
-        id: "doh",
-        title: "DNS only (HTTPS)",
-        blurb: "Only website lookups are protected, through 1.1.1.1. Other traffic goes out as usual.",
-    },
-    Mode {
-        id: "dot",
-        title: "DNS only (TLS)",
-        blurb: "Like DNS only (HTTPS), with a different encryption for lookups.",
-    },
-    Mode {
-        id: "proxy",
-        title: "Local proxy",
-        blurb: "Only apps you set to use the proxy on 127.0.0.1 go through WARP. Everything else is unchanged.",
-    },
-];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -199,6 +155,12 @@ impl MainView {
 
     pub fn window_size() -> Size<Pixels> {
         size(px(440.), px(700.))
+    }
+
+    pub fn open_settings(&mut self, cx: &mut Context<Self>) {
+        if self.page.is_none() {
+            self.go(Some(Page::Mode), cx);
+        }
     }
 
     fn go(&mut self, page: Option<Page>, cx: &mut Context<Self>) {
@@ -552,11 +514,7 @@ impl MainView {
         )
         .child(segmented(
             "families",
-            &[
-                ("off", "Off"),
-                ("malware", "Malware"),
-                ("full", "Strict"),
-            ],
+            warp::FAMILIES,
             d.families.as_deref().unwrap_or_default(),
             true,
             |v| act(&self.state, move || warp::set_families(v)),
@@ -756,6 +714,20 @@ impl MainView {
                     .child(copy_row("device", "Device ID", &d.device_id))
                     .child(copy_row("pubkey", "Public key", &d.public_key)),
             )
+            .when_some(d.official_app, |page, on| {
+                page.child(
+                    section_info(
+                        "Cloudflare One app",
+                        "Cloudflare's own app opens its window every time WARP connects or disconnects. Turn it off to use only Rat WARP.",
+                    )
+                    .child(toggle_row(
+                        "official-app",
+                        "Allow it to run",
+                        on,
+                        act(&self.state, move || warp::set_official_app(!on)),
+                    )),
+                )
+            })
             .child(
                 section_info(
                     "Registration",
@@ -1027,7 +999,7 @@ fn scroll_page(id: &'static str, max_w: f32, column: Div) -> impl IntoElement {
 }
 
 /// Title, color and a plain explanation of the current state.
-fn status_line(s: &WarpState) -> (&'static str, u32, Option<String>) {
+pub(crate) fn status_line(s: &WarpState) -> (&'static str, u32, Option<String>) {
     let reason = |l: &warp::Live| humanize(l.reason.as_deref());
     match (&s.live, s.pending_on) {
         (None, _) if s.error.is_some() => (
@@ -1045,7 +1017,7 @@ fn status_line(s: &WarpState) -> (&'static str, u32, Option<String>) {
     }
 }
 
-fn mode_title(id: &str) -> &str {
+pub(crate) fn mode_title(id: &str) -> &str {
     MODES.iter().find(|m| m.id == id).map_or(id, |m| m.title)
 }
 
