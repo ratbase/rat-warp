@@ -2,9 +2,7 @@
 
 <img src="assets/logo.png" width="96" alt="Rat WARP logo">
 
-A desktop app for [Cloudflare WARP](https://one.one.one.one/) on Linux, built with
-[GPUI](https://www.gpui.rs/). It adds a window and a tray icon to Cloudflare's official client.
-Each action runs through `warp-cli`.
+[Cloudflare WARP](https://one.one.one.one/) for your Linux desktop. No terminal needed.
 
 <img src="docs/home.png" width="300" alt="Home screen"> <img src="docs/settings.png" width="500" alt="Settings, DNS page">
 

@@ -33,13 +33,23 @@ in the tray. If WARP disconnects or reconnects without your action, you get a no
 
 ## Setup
 
-If the client is missing, the setup screen has three steps:
+If the client is missing, the setup screen has three steps. Rat WARP reads `/etc/os-release` to
+find your distribution, and shows what it found.
 
-1. **Install the client.** On Debian, Ubuntu, Fedora and RHEL, Rat WARP adds Cloudflare's
-   repository and installs `cloudflare-warp`. On Arch, it opens a terminal that runs `paru` or
-   `yay`, because AUR packages must not build as root.
+1. **Install the client.**
+   - Debian, Ubuntu and their derivatives (Mint, Pop!_OS and others): Rat WARP adds Cloudflare's
+     APT repository and installs `cloudflare-warp`. If the repository does not list your release
+     yet, it uses the newest release for your base.
+   - Fedora, RHEL, Rocky and AlmaLinux: Rat WARP adds Cloudflare's DNF repository. On RHEL and
+     its rebuilds, it also enables EPEL, which the client needs.
+   - Arch and its derivatives: a terminal opens and builds `cloudflare-warp-bin` from the AUR with
+     `paru`, `yay`, or `makepkg`. AUR packages must not build as root.
+   - Other systems: a button opens Cloudflare's package page.
+
+   Each install also starts the service, so step 2 is usually done already.
 2. **Start the service** with `systemctl enable --now warp-svc`.
-3. **Register** for free WARP, or join a Zero Trust team in your browser.
+3. **Register** for free WARP, which connects right away, or join a Zero Trust team in your
+   browser.
 
 Steps that need root run through `pkexec`, so your desktop asks for your password.
 

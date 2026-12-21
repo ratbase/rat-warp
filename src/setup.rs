@@ -6,12 +6,20 @@ use anyhow::{Context as _, Result, bail};
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+/// Package family, which decides how step 1 installs the client.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Distro {
+pub enum Family {
     Arch,
     Debian,
-    Fedora,
+    Rhel,
     Unknown,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Distro {
+    /// `PRETTY_NAME` from os-release, for example "CachyOS Linux".
+    pub name: String,
+    pub family: Family,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,14 +41,29 @@ impl Setup {
 pub enum InstallPlan {
     /// Shell script run as root through pkexec.
     Root(&'static str),
-    /// AUR helper command for a terminal window. It must not run as root.
+    /// Command for a terminal window. AUR builds must not run as root.
     Terminal(String),
     Manual,
 }
 
+pub const PACKAGE_PAGE: &str = "https://pkg.cloudflareclient.com/";
+
+/// Cloudflare's APT steps (pkg.cloudflareclient.com). Releases the repository does not list yet
+/// fall back to the newest one it has for their base, so derivatives such as Mint also work.
 const DEBIAN_SCRIPT: &str = r#"set -e
+export DEBIAN_FRONTEND=noninteractive
 . /etc/os-release
-codename="${UBUNTU_CODENAME:-$VERSION_CODENAME}"
+if ! command -v curl >/dev/null || ! command -v gpg >/dev/null; then
+  apt-get update
+  apt-get install -y curl gpg
+fi
+codename="${UBUNTU_CODENAME:-${DEBIAN_CODENAME:-$VERSION_CODENAME}}"
+if ! curl -fsI "https://pkg.cloudflareclient.com/dists/$codename/Release" >/dev/null; then
+  case " $ID $ID_LIKE " in
+    *" ubuntu "*) codename=noble ;;
+    *) codename=bookworm ;;
+  esac
+fi
 curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg \
   | gpg --yes --dearmor --output /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg
 echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg] https://pkg.cloudflareclient.com/ $codename main" \
@@ -49,11 +72,30 @@ apt-get update
 apt-get install -y cloudflare-warp
 systemctl enable --now warp-svc"#;
 
-const FEDORA_SCRIPT: &str = r#"set -e
+/// Cloudflare's DNF steps. RHEL and its rebuilds need EPEL for the client's dependencies.
+const RHEL_SCRIPT: &str = r#"set -e
+. /etc/os-release
+pm="$(command -v dnf || command -v yum)"
+case "$ID" in
+  fedora) ;;
+  *)
+    case " $ID $ID_LIKE " in
+      *" rhel "*|*" centos "*)
+        "$pm" install -y epel-release \
+          || "$pm" install -y "https://dl.fedoraproject.org/pub/epel/epel-release-latest-${VERSION_ID%%.*}.noarch.rpm" \
+          || true ;;
+    esac ;;
+esac
 curl -fsSL https://pkg.cloudflareclient.com/cloudflare-warp-ascii.repo \
   -o /etc/yum.repos.d/cloudflare-warp.repo
-dnf install -y cloudflare-warp
+"$pm" install -y cloudflare-warp
 systemctl enable --now warp-svc"#;
+
+/// Builds the AUR package without a helper.
+const AUR_MAKEPKG: &str = "sudo pacman -S --needed --noconfirm git base-devel \
+    && d=\"$(mktemp -d)\" \
+    && git clone https://aur.archlinux.org/cloudflare-warp-bin.git \"$d\" \
+    && cd \"$d\" && makepkg -si --noconfirm";
 
 fn on_path(bin: &str) -> bool {
     std::env::var_os("PATH")
@@ -61,21 +103,61 @@ fn on_path(bin: &str) -> bool {
 }
 
 fn distro() -> Distro {
-    let release = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
-    let ids: Vec<&str> = release
-        .lines()
-        .filter_map(|l| l.strip_prefix("ID=").or_else(|| l.strip_prefix("ID_LIKE=")))
-        .flat_map(|v| v.trim_matches('"').split_whitespace())
-        .collect();
-    let has = |names: &[&str]| ids.iter().any(|id| names.contains(id));
-    if has(&["arch", "cachyos", "manjaro", "endeavouros"]) {
-        Distro::Arch
-    } else if has(&["debian", "ubuntu"]) {
-        Distro::Debian
-    } else if has(&["fedora", "rhel", "centos"]) {
-        Distro::Fedora
+    parse_os_release(&std::fs::read_to_string("/etc/os-release").unwrap_or_default())
+}
+
+fn parse_os_release(text: &str) -> Distro {
+    let field = |key: &str| {
+        text.lines()
+            .find_map(|l| l.strip_prefix(key)?.strip_prefix('='))
+            .map(|v| v.trim().trim_matches('"').to_string())
+    };
+    let ids = format!(
+        " {} {} ",
+        field("ID").unwrap_or_default(),
+        field("ID_LIKE").unwrap_or_default()
+    );
+    let has = |names: &[&str]| names.iter().any(|n| ids.contains(&format!(" {n} ")));
+    let family = if has(&[
+        "arch",
+        "archlinux",
+        "cachyos",
+        "manjaro",
+        "endeavouros",
+        "garuda",
+        "artix",
+    ]) {
+        Family::Arch
+    } else if has(&[
+        "debian",
+        "ubuntu",
+        "linuxmint",
+        "pop",
+        "elementary",
+        "zorin",
+        "kali",
+        "raspbian",
+        "neon",
+    ]) {
+        Family::Debian
+    } else if has(&[
+        "fedora",
+        "rhel",
+        "centos",
+        "rocky",
+        "almalinux",
+        "ol",
+        "nobara",
+    ]) {
+        Family::Rhel
     } else {
-        Distro::Unknown
+        Family::Unknown
+    };
+    Distro {
+        name: field("PRETTY_NAME")
+            .or_else(|| field("NAME"))
+            .unwrap_or_else(|| "Linux".into()),
+        family,
     }
 }
 
@@ -100,17 +182,20 @@ pub fn detect() -> Setup {
     }
 }
 
-pub fn install_plan(distro: Distro) -> InstallPlan {
-    match distro {
-        Distro::Debian => InstallPlan::Root(DEBIAN_SCRIPT),
-        Distro::Fedora => InstallPlan::Root(FEDORA_SCRIPT),
-        Distro::Arch => ["paru", "yay"]
-            .into_iter()
-            .find(|h| on_path(h))
-            .map_or(InstallPlan::Manual, |helper| {
-                InstallPlan::Terminal(format!("{helper} -S --needed cloudflare-warp-bin"))
-            }),
-        Distro::Unknown => InstallPlan::Manual,
+pub fn install_plan(family: Family) -> InstallPlan {
+    match family {
+        Family::Debian => InstallPlan::Root(DEBIAN_SCRIPT),
+        Family::Rhel => InstallPlan::Root(RHEL_SCRIPT),
+        Family::Arch => {
+            let build = ["paru", "yay"]
+                .into_iter()
+                .find(|h| on_path(h))
+                .map_or(AUR_MAKEPKG.to_string(), |helper| {
+                    format!("{helper} -S --needed --noconfirm cloudflare-warp-bin")
+                });
+            InstallPlan::Terminal(format!("{build} && sudo systemctl enable --now warp-svc"))
+        }
+        Family::Unknown => InstallPlan::Manual,
     }
 }
 
@@ -141,7 +226,8 @@ pub fn install(plan: &InstallPlan) -> Result<()> {
     match plan {
         InstallPlan::Root(script) => pkexec(&["sh", "-c", script]),
         InstallPlan::Terminal(cmd) => open_terminal(&format!(
-            "{cmd}; echo; echo 'Done. Close this window and return to rat-warp.'; read _"
+            "({cmd}) && echo 'Done. You can close this window.' \
+             || echo 'Something went wrong. Read the messages above.'; read _"
         )),
         InstallPlan::Manual => {
             bail!("Install the cloudflare-warp package with your package manager.")
@@ -153,11 +239,16 @@ pub fn start_service() -> Result<()> {
     pkexec(&["systemctl", "enable", "--now", "warp-svc"])
 }
 
-/// Registers for free WARP, or joins a Zero Trust team. A team sign-in opens the browser.
+/// Registers for free WARP and connects, or joins a Zero Trust team. A team sign-in opens the
+/// browser, and WARP connects after it finishes.
 pub fn register(team: Option<&str>) -> Result<()> {
     let mut args = vec!["registration", "new"];
     args.extend(team);
-    warp::run(&args)
+    warp::run(&args)?;
+    if team.is_none() {
+        warp::connect()?;
+    }
+    Ok(())
 }
 
 pub fn delete_registration() -> Result<()> {
@@ -213,7 +304,7 @@ mod tests {
     #[test]
     fn setup_is_complete_only_when_every_step_is_done() {
         let mut s = Setup {
-            distro: Distro::Arch,
+            distro: parse_os_release(""),
             installed: true,
             service_running: true,
             registered: true,
@@ -226,6 +317,27 @@ mod tests {
     #[test]
     fn scripts_enable_the_service() {
         assert!(DEBIAN_SCRIPT.ends_with("systemctl enable --now warp-svc"));
-        assert!(FEDORA_SCRIPT.ends_with("systemctl enable --now warp-svc"));
+        assert!(RHEL_SCRIPT.ends_with("systemctl enable --now warp-svc"));
+    }
+
+    #[test]
+    fn detects_families_from_os_release() {
+        let cases = [
+            (
+                "ID=cachyos\nID_LIKE=arch\nPRETTY_NAME=\"CachyOS Linux\"",
+                Family::Arch,
+            ),
+            ("ID=linuxmint\nID_LIKE=\"ubuntu debian\"", Family::Debian),
+            ("ID=\"rocky\"\nID_LIKE=\"rhel centos fedora\"", Family::Rhel),
+            ("ID=fedora", Family::Rhel),
+            (
+                "ID=opensuse-tumbleweed\nID_LIKE=\"opensuse suse\"",
+                Family::Unknown,
+            ),
+        ];
+        for (text, family) in cases {
+            assert_eq!(parse_os_release(text).family, family, "{text}");
+        }
+        assert_eq!(parse_os_release(cases[0].0).name, "CachyOS Linux");
     }
 }

@@ -100,6 +100,10 @@ pub fn caption(text: impl Into<SharedString>) -> Div {
 
 /// Small grey label above a value.
 pub fn label(text: &'static str) -> Div {
+    label_owned(text.into())
+}
+
+pub fn label_owned(text: SharedString) -> Div {
     div().text_xs().text_color(rgb(MUTED)).child(text)
 }
 

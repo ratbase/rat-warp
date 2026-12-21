@@ -835,53 +835,67 @@ impl MainView {
             return scroll_page("setup", SETUP_MAX_W, page.child(loading("Checking…")));
         };
         let busy = s.busy;
-        let plan = setup::install_plan(setup.distro);
+        let plan = setup::install_plan(setup.distro.family);
         let about = match &plan {
             InstallPlan::Root(_) => {
-                "Adds Cloudflare's package repository and installs cloudflare-warp. Your system asks for your password."
+                "Adds Cloudflare's package repository, installs cloudflare-warp and starts its service. Your system asks for your password once."
             }
             InstallPlan::Terminal(_) => {
-                "The AUR package builds as your user, so this opens a terminal. Follow the prompts there. Then come back."
+                "Builds the cloudflare-warp-bin package from the AUR in a terminal, then starts its service. Type your password there when asked."
             }
             InstallPlan::Manual => {
-                "Install cloudflare-warp for your distribution from pkg.cloudflareclient.com, then come back."
+                "Cloudflare has packages for Debian, Ubuntu, Fedora and RHEL. On other systems, install cloudflare-warp yourself, then come back."
             }
         };
-        let install_button = |label| {
-            let plan = plan.clone();
-            self.action_button("install", label, "Installing…", busy, move || {
-                setup::install(&plan)
-            })
+        let script = match &plan {
+            InstallPlan::Root(script) => Some(script.to_string()),
+            InstallPlan::Terminal(cmd) => Some(cmd.clone()),
+            InstallPlan::Manual => None,
+        };
+        let action = match &plan {
+            InstallPlan::Manual => button(
+                "install-guide",
+                Some(Icon::Globe),
+                "Open install guide",
+                true,
+            )
+            .on_click(cx.listener(|_, _, _, cx| cx.open_url(setup::PACKAGE_PAGE))),
+            _ => {
+                let plan = plan.clone();
+                let label = if matches!(plan, InstallPlan::Terminal(_)) {
+                    "Install in terminal"
+                } else {
+                    "Install"
+                };
+                self.action_button("install", label, "Installing…", busy, move || {
+                    setup::install(&plan)
+                })
+            }
+        };
+        let toggle = if self.show_install_script {
+            "Hide commands"
+        } else {
+            "Show commands"
         };
 
         let install = step(1, "Install the WARP client", about, setup.installed, true).when(
             !setup.installed,
-            |d| match &plan {
-                InstallPlan::Root(script) => {
-                    let toggle = if self.show_install_script {
-                        "Hide commands"
-                    } else {
-                        "Show commands"
-                    };
-                    d.child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_3()
-                            .child(install_button("Install"))
-                            .child(link("show-script", toggle).on_click(cx.listener(
+            |d| {
+                d.child(label_owned(format!("Found {}.", setup.distro.name).into()))
+                    .child(div().flex().items_center().gap_3().child(action).when(
+                        script.is_some(),
+                        |d| {
+                            d.child(link("show-script", toggle).on_click(cx.listener(
                                 |this, _, _, cx| {
                                     this.show_install_script = !this.show_install_script;
                                     cx.notify();
                                 },
-                            ))),
-                    )
-                    .when(self.show_install_script, |d| d.child(code_block(script)))
-                }
-                InstallPlan::Terminal(cmd) => d
-                    .child(code_block(cmd))
-                    .child(install_button("Open terminal")),
-                InstallPlan::Manual => d,
+                            )))
+                        },
+                    ))
+                    .when_some(script.filter(|_| self.show_install_script), |d, s| {
+                        d.child(code_block(&s))
+                    })
             },
         );
 
@@ -899,26 +913,51 @@ impl MainView {
         let register = step(
             3,
             "Register this device",
-            "Free WARP needs no account. To join a Zero Trust team, you sign in with your browser.",
+            "Free WARP needs no account and connects right away. To join a Zero Trust team, you sign in with your browser.",
             setup.registered,
             setup.service_running,
         )
         .when(setup.service_running && !setup.registered, |d| {
-            d.child(
-                self.action_button("register", "Use free WARP", "Registering…", busy, || {
-                    setup::register(None)
-                }),
-            )
-            .child(add_row(&self.team_input, "Join team"))
+            d.child(div().flex().child(self.action_button(
+                "register",
+                "Use free WARP",
+                "Registering…",
+                busy,
+                || setup::register(None),
+            )))
+            .child(label("Or join a Zero Trust team").pt_1())
+            .child(add_row(&self.team_input, "Join"))
         });
 
         scroll_page(
             "setup",
             SETUP_MAX_W,
             page.when_some(s.error.clone(), |d, err| d.child(error_box(err)))
-                .child(install)
-                .child(service)
-                .child(register),
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .p_5()
+                        .rounded_xl()
+                        .bg(rgb(SURFACE))
+                        .border_1()
+                        .border_color(rgb(BORDER))
+                        .child(timeline_row(1, setup.installed, true, false, install))
+                        .child(timeline_row(
+                            2,
+                            setup.service_running,
+                            setup.installed,
+                            false,
+                            service,
+                        ))
+                        .child(timeline_row(
+                            3,
+                            setup.registered,
+                            setup.service_running,
+                            true,
+                            register,
+                        )),
+                ),
         )
     }
 }
@@ -1055,14 +1094,12 @@ fn render_about(cx: &Context<MainView>) -> AnyElement {
                 ),
         )
         .child(
-            div()
-                .px_2()
-                .text_center()
-                .child(div().text_sm().text_color(rgb(MUTED)).child(
-                    "A small desktop app for Cloudflare WARP on Linux. It runs the official \
-                         warp-cli for you, so you can turn WARP on and off, change settings and \
-                         check your connection without a terminal.",
-                )),
+            div().px_2().text_center().child(
+                div()
+                    .text_sm()
+                    .text_color(rgb(MUTED))
+                    .child("Cloudflare WARP for your Linux desktop. No terminal needed."),
+            ),
         )
         .child(
             section("Project")
@@ -1116,7 +1153,7 @@ fn setup_header() -> impl IntoElement {
             div()
                 .text_sm()
                 .text_color(rgb(MUTED))
-                .child("Three steps install and start Cloudflare's client."),
+                .child("Three quick steps to get WARP running."),
         )
 }
 
@@ -1156,62 +1193,75 @@ fn pixel_rat(t: f32) -> impl IntoElement {
         }))
 }
 
-/// One numbered setup step. A step after an incomplete step is dimmed.
+/// Title row of setup step `n`. Callers add the actions below it.
 fn step(n: u8, title: &'static str, about: &'static str, done: bool, reachable: bool) -> Div {
-    let accent = if reachable { ORANGE } else { FAINT };
-    let badge = div()
+    let color = match (done, reachable) {
+        (true, _) => MUTED,
+        (_, true) => TEXT,
+        _ => FAINT,
+    };
+    div().flex_1().min_w_0().flex().flex_col().gap_3().child(
+        div()
+            .h(px(24.))
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(rgb(color))
+                    .child(title),
+            )
+            .child(info(SharedString::from(format!("step-{n}")), about)),
+    )
+}
+
+/// Places a step on the setup timeline: a marker, a line down to the next step, and the step.
+fn timeline_row(n: u8, done: bool, reachable: bool, last: bool, content: Div) -> Div {
+    let current = reachable && !done;
+    let marker = div()
         .size(px(24.))
         .flex_none()
         .rounded_full()
+        .border_1()
         .flex()
         .items_center()
         .justify_center()
+        .font_family(MONO_FONT)
         .text_xs()
-        .font_weight(FontWeight::SEMIBOLD)
-        .when(done, |d| d.bg(rgb(ORANGE)).text_color(rgb(BG)).child("✓"))
-        .when(!done, |d| {
-            d.border_1()
-                .border_color(rgb(accent))
-                .text_color(rgb(accent))
-                .child(n.to_string())
+        .map(|d| match (done, current) {
+            (true, _) => d
+                .bg(rgb(SELECTED_BG))
+                .border_color(rgb(SELECTED_EDGE))
+                .child(icon(Icon::Check, 13., ORANGE)),
+            (_, true) => d
+                .border_color(rgb(ORANGE))
+                .text_color(rgb(ORANGE))
+                .child(n.to_string()),
+            _ => d
+                .border_color(rgb(BORDER_STRONG))
+                .text_color(rgb(FAINT))
+                .child(n.to_string()),
+        });
+    let rail = div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap_1()
+        .child(marker)
+        .when(!last, |d| {
+            d.child(div().w(px(1.)).flex_1().min_h(px(12.)).bg(rgb(if done {
+                SELECTED_EDGE
+            } else {
+                BORDER_STRONG
+            })))
         });
     div()
         .flex()
-        .flex_col()
         .gap_3()
-        .p_4()
-        .rounded_xl()
-        .bg(rgb(SURFACE))
-        .border_1()
-        .border_color(rgb(if reachable && !done {
-            SELECTED_EDGE
-        } else {
-            BORDER
-        }))
-        .when(!reachable && !done, |d| d.opacity(0.5))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .child(badge)
-                .child(
-                    div()
-                        .text_base()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(title),
-                )
-                .child(info(SharedString::from(format!("step-{n}")), about))
-                .when(done, |d| {
-                    d.child(
-                        div()
-                            .ml_auto()
-                            .text_sm()
-                            .text_color(rgb(MUTED))
-                            .child("Done"),
-                    )
-                }),
-        )
+        .child(rail)
+        .child(content.when(!last, |d| d.pb_4()))
 }
 
 fn stack() -> Div {

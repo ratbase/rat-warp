@@ -1,8 +1,8 @@
 [package]
 name = "rat-warp"
-version = "0.7.2"
+version = "0.8.0"
 edition = "2024"
-description = "Native GPUI desktop client for Cloudflare WARP on Linux"
+description = "Cloudflare WARP for your Linux desktop"
 license = "MIT"
 repository = "https://github.com/ratbase/rat-warp"
 keywords = ["cloudflare", "warp", "vpn", "gpui", "linux"]
