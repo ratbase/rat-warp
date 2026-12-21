@@ -35,7 +35,7 @@
       "applicationCategory": "UtilitiesApplication",
       "applicationSubCategory": "VPN client",
       "operatingSystem": "Linux",
-      "softwareVersion": "0.11.0",
+      "softwareVersion": "0.12.0",
       "url": "https://ratbase.github.io/rat-warp/",
       "downloadUrl": "https://github.com/ratbase/rat-warp/releases/latest",
       "codeRepository": "https://github.com/ratbase/rat-warp",
@@ -63,16 +63,6 @@
           "@type": "Question",
           "name": "Is Rat WARP made by Cloudflare?",
           "acceptedAnswer": { "@type": "Answer", "text": "No. Rat WARP is a community app. It runs Cloudflare's official warp-cli and warp-svc, and it is not affiliated with Cloudflare, Inc." }
-        },
-        {
-          "@type": "Question",
-          "name": "Does Rat WARP work with Cloudflare Zero Trust?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Yes. Join your Zero Trust team from the setup screen. Settings that your organization controls show as locked." }
-        },
-        {
-          "@type": "Question",
-          "name": "Which Linux distributions does Rat WARP support?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Any 64-bit Linux with glibc 2.35 or newer and Vulkan, on Wayland or X11. It can install WARP on Ubuntu, Debian, Linux Mint, Fedora, RHEL, Rocky Linux, AlmaLinux, Arch, Manjaro and CachyOS." }
         }
       ]
     }
@@ -143,16 +133,9 @@ header { overflow-x: clip; }
 .opening .side small { color: var(--faint); font-size: 14px; }
 
 /* Sections */
-section { padding: clamp(72px, 9vw, 128px) 0; border-top: 1px solid var(--line); }
+section { padding: clamp(56px, 7vw, 96px) 0; border-top: 1px solid var(--line); }
 .head { display: grid; gap: 14px; max-width: 680px; margin-bottom: 48px; }
 .head p { color: var(--muted); font-size: 18px; max-width: 46ch; }
-
-.facts { display: grid; grid-template-columns: minmax(300px, 460px) 1fr; gap: 64px; align-items: center; }
-.facts > img { width: 100%; padding: 6px; background: #0a0a0a; border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 30px 80px #000c; }
-.facts dl { margin: 0; display: grid; grid-template-columns: max-content 1fr; }
-.facts dt, .facts dd { padding: 18px 0; border-bottom: 1px solid var(--line); margin: 0; }
-.facts dt { font-weight: 500; padding-right: 32px; }
-.facts dd { color: var(--muted); }
 
 .modes { display: grid; grid-template-columns: minmax(240px, 320px) 1fr; gap: 48px; align-items: start; }
 .modes [role=radiogroup] { display: grid; gap: 4px; }
@@ -178,39 +161,10 @@ section { padding: clamp(72px, 9vw, 128px) 0; border-top: 1px solid var(--line);
 .route.cf .track b { color: var(--orange); }
 .routes .blurb { color: var(--muted); border-top: 1px solid var(--line); padding-top: 26px; min-height: 4.8em; }
 
-.pair { display: grid; grid-template-columns: repeat(2, 1fr); gap: 48px 64px; }
-.pair figure { margin: 0; display: grid; gap: 22px; justify-items: start; }
-.pair figure img { width: min(100%, 440px); margin-left: -20px; }
-.pair figcaption { display: grid; gap: 8px; max-width: 42ch; }
-.pair figcaption p { color: var(--muted); }
-
-.tray { display: grid; grid-template-columns: 1fr minmax(280px, 340px); gap: 64px; align-items: center; }
-.menu {
-  background: #1b1b1b; border: 1px solid var(--line-strong); border-radius: 12px; padding: 6px;
-  font-size: 15px; box-shadow: 0 24px 60px #0009; user-select: none;
-}
-.menu div { display: flex; justify-content: space-between; padding: 8px 12px; border-radius: 6px; }
-.menu .on { color: var(--orange); font-weight: 500; }
-.menu .dim { color: var(--faint); }
-.menu .hot { background: var(--blue); color: #fff; }
-.menu hr { border: 0; border-top: 1px solid var(--line-strong); margin: 6px 4px; }
-.tray ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 0; }
-.tray li { padding: 18px 0; border-bottom: 1px solid var(--line); display: grid; gap: 4px; }
-.tray li p { color: var(--muted); }
-
-.setup { display: grid; grid-template-columns: minmax(260px, 380px) 1fr; gap: 64px; align-items: center; }
-.setup ol { margin: 0 0 32px; padding: 0; list-style: none; counter-reset: step; display: grid; gap: 22px; }
-.setup ol li { counter-increment: step; display: grid; grid-template-columns: 36px 1fr; gap: 4px 14px; }
-.setup ol li::before {
-  content: counter(step); grid-row: span 2; width: 28px; height: 28px; border-radius: 50%;
-  border: 1.5px solid var(--orange); color: var(--orange); display: grid; place-items: center; font-size: 14px; font-weight: 600;
-}
-.setup ol p { color: var(--muted); }
-.distros { color: var(--muted); font-size: 15px; }
-
-.trust { display: grid; grid-template-columns: repeat(2, 1fr); gap: 48px 64px; }
-.trust > div { display: grid; gap: 10px; align-content: start; }
-.trust p { color: var(--muted); }
+.list { display: grid; grid-template-columns: max-content 1fr; max-width: 860px; margin: 0; }
+.list dt, .list dd { margin: 0; padding: 18px 0; border-bottom: 1px solid var(--line); }
+.list dt { font-weight: 500; padding-right: 40px; }
+.list dd { color: var(--muted); }
 
 .install { display: grid; gap: 28px; }
 .install > * { min-width: 0; max-width: 760px; }
@@ -230,10 +184,6 @@ section { padding: clamp(72px, 9vw, 128px) 0; border-top: 1px solid var(--line);
 .faq details[open] summary::after { transform: rotate(45deg); }
 .faq details p { color: var(--muted); padding-bottom: 22px; max-width: 62ch; }
 
-.closing { text-align: center; display: grid; justify-items: center; gap: 26px; }
-.closing img { width: 180px; }
-.closing h2 { max-width: 16ch; }
-
 footer { border-top: 1px solid var(--line); padding: 36px 0 56px; color: var(--faint); font-size: 14px; }
 footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px 32px; }
 footer p { max-width: 70ch; }
@@ -242,18 +192,16 @@ footer nav { display: flex; gap: 22px; }
 @media (max-width: 980px) {
   .opening { grid-template-columns: 1fr; grid-template-areas: "title" "stage" "action"; padding-top: 24px; }
   .opening .stage { width: min(100%, 400px); justify-self: center; }
-  .facts, .modes, .tray, .setup, .pair, .trust { grid-template-columns: 1fr; gap: 40px; }
-  .setup img { width: min(100%, 380px); justify-self: center; }
-  .tray .menu { max-width: 340px; }
+  .modes { grid-template-columns: 1fr; gap: 40px; }
 }
 @media (max-width: 620px) {
   body { font-size: 16px; }
   .top nav a:not(:last-child) { display: none; }
   .route { grid-template-columns: 1fr; }
   .track b { min-width: 0; }
-  .facts dl { grid-template-columns: 1fr; }
-  .facts dt { padding-bottom: 0; border: 0; }
-  .facts dd { padding-top: 4px; }
+  .list { grid-template-columns: 1fr; }
+  .list dt { padding-bottom: 0; border: 0; }
+  .list dd { padding-top: 4px; }
 }
 </style>
 </head>
@@ -279,31 +227,12 @@ footer nav { display: flex; gap: 22px; }
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="m7 10 5 5 5-5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></svg>
         Download AppImage
       </a>
-      <small>Version 0.11.0 · x86_64 · 12 MB · MIT license</small>
+      <small>Version 0.12.0 · x86_64 · 12 MB · MIT license</small>
     </div>
   </div>
 </header>
 
 <main>
-  <section aria-labelledby="status">
-    <div class="wrap facts">
-      <img src="home-stats.png" width="418" height="304" loading="lazy" alt="Speed, latency and connection details on the Rat WARP home screen">
-      <div>
-        <div class="head">
-          <h2 id="status">See what your connection is doing</h2>
-          <p>The home screen updates every second while WARP is on.</p>
-        </div>
-        <dl>
-          <dt>Down and Up</dt><dd>Live speed through the WARP tunnel.</dd>
-          <dt>Latency</dt><dd>Round trip to Cloudflare.</dd>
-          <dt>Cloudflare sees</dt><dd>Whether Cloudflare's trace confirms WARP is on.</dd>
-          <dt>Data center</dt><dd>The Cloudflare location you exit from.</dd>
-          <dt>Exit IP</dt><dd>The address websites see instead of yours.</dd>
-        </dl>
-      </div>
-    </div>
-  </section>
-
   <section id="modes" aria-labelledby="modes-title">
     <div class="wrap">
       <div class="head">
@@ -321,81 +250,17 @@ footer nav { display: flex; gap: 22px; }
     </div>
   </section>
 
-  <section aria-labelledby="settings">
+  <section aria-labelledby="more">
     <div class="wrap">
-      <div class="head">
-        <h2 id="settings">Settings, not commands</h2>
-        <p>Every option has a short label and a tooltip that explains it.</p>
-      </div>
-      <div class="pair">
-        <figure>
-          <img src="split-tunnel.png" width="576" height="870" loading="lazy" alt="Split tunnel page listing addresses that bypass WARP">
-          <figcaption><h3>Split tunnel</h3><p>Add an IP, CIDR range or hostname that should skip WARP, such as your home network or a work VPN.</p></figcaption>
-        </figure>
-        <figure>
-          <img src="dns.png" width="576" height="870" loading="lazy" alt="DNS page with the Families filter and fallback domains">
-          <figcaption><h3>DNS</h3><p>Block malware, or malware and adult sites, with the Families filter. Send local names like <code>home.arpa</code> to your own DNS.</p></figcaption>
-        </figure>
-      </div>
-    </div>
-  </section>
-
-  <section aria-labelledby="tray">
-    <div class="wrap tray">
-      <div>
-        <div class="head">
-          <h2 id="tray">Lives in your tray</h2>
-          <p>Closing the window keeps WARP and the icon running.</p>
-        </div>
-        <ul>
-          <li><h3>Connect from the menu</h3><p>Status and latency at the top, then one click to connect or disconnect.</p></li>
-          <li><h3>Switch mode and filter</h3><p>Both are submenus. Options your organization locks are greyed out.</p></li>
-          <li><h3>Start at login</h3><p>Install with <code>install.sh --autostart</code> and Rat WARP starts hidden in the tray.</p></li>
-        </ul>
-      </div>
-      <div class="menu" aria-label="Example of the tray menu" role="img">
-        <div class="on">Connected</div>
-        <div class="dim">WARP · 44 ms</div>
-        <hr>
-        <div class="hot">Disconnect</div>
-        <div>Mode: WARP <span>›</span></div>
-        <div>Families filter: Off <span>›</span></div>
-        <hr>
-        <div>Open Rat WARP</div>
-        <div>Settings</div>
-        <hr>
-        <div>Quit</div>
-      </div>
-    </div>
-  </section>
-
-  <section aria-labelledby="setup">
-    <div class="wrap setup">
-      <img src="setup.png" width="576" height="870" loading="lazy" alt="Setup screen that installs the Cloudflare WARP client in three steps">
-      <div>
-        <div class="head">
-          <h2 id="setup">No WARP yet? It installs it</h2>
-          <p>If <code>warp-cli</code> is missing, Rat WARP opens a setup screen instead.</p>
-        </div>
-        <ol>
-          <li><h3>Install the WARP client</h3><p>From Cloudflare's own package repository, in a terminal you can watch.</p></li>
-          <li><h3>Start the WARP service</h3><p>Enables <code>warp-svc</code> with one password prompt.</p></li>
-          <li><h3>Register this device</h3><p>Free WARP, or join your Zero Trust team.</p></li>
-        </ol>
-        <p class="distros">Works on Ubuntu, Debian, Linux Mint, Fedora, RHEL, Rocky Linux, AlmaLinux, Arch, Manjaro and CachyOS.</p>
-      </div>
-    </div>
-  </section>
-
-  <section aria-labelledby="teams">
-    <div class="wrap">
-      <div class="head"><h2 id="teams">Made for Zero Trust too</h2></div>
-      <div class="trust">
-        <div><h3>Locked settings stay visible</h3><p>When your organization locks the mode or keeps WARP on, you still see it, dimmed.</p></div>
-        <div><h3>Quiets the Cloudflare One popup</h3><p>Cloudflare's own tray app opens a window on every connect. One toggle on the Account page stops it, and turns it back on later.</p></div>
-        <div><h3>Sign in, admin codes, local network</h3><p>Sign in again when asked, apply an admin override code, reach local devices for a while and pick a virtual network.</p></div>
-        <div><h3>Native and small</h3><p>Written in Rust with GPUI. No Electron, no web view. Wayland and X11.</p></div>
-      </div>
+      <div class="head"><h2 id="more">Also in the box</h2></div>
+      <dl class="list">
+        <dt>Settings</dt><dd>Split tunnel, Families filter, fallback domains and trusted Wi-Fi.</dd>
+        <dt>Tray menu</dt><dd>Connect, switch mode and filter without opening the window.</dd>
+        <dt>Setup</dt><dd>Installs and registers WARP on Ubuntu, Debian, Fedora, RHEL, Arch and their relatives.</dd>
+        <dt>Zero Trust</dt><dd>Sign in again, admin codes, local network access and virtual networks.</dd>
+        <dt>Light</dt><dd>About 24 MB of memory in the tray, a sixth of Cloudflare's own app. No Electron, no Flutter.</dd>
+        <dt>Diagnostics</dt><dd>Speed test, tunnel details, Cloudflare trace and a <code>warp-diag</code> zip.</dd>
+      </dl>
     </div>
   </section>
 
@@ -420,19 +285,9 @@ footer nav { display: flex; gap: 22px; }
       <details><summary>How do I use Cloudflare WARP on Linux without the terminal?</summary><p>Cloudflare's Linux client is mostly the <code>warp-cli</code> command. Download the Rat WARP AppImage, run it and turn on the switch. It installs and registers WARP if needed.</p></details>
       <details><summary>Is WARP the same as the Cloudflare One Client?</summary><p>Yes. In 2026 Cloudflare renamed its desktop WARP client to the Cloudflare One Client. WARP is still the name of the connection, and the Linux tools are still called <code>warp-cli</code> and <code>warp-svc</code>. On phones the free app is called 1.1.1.1.</p></details>
       <details><summary>Is Rat WARP made by Cloudflare?</summary><p>No. Rat WARP is a community app. It runs Cloudflare's official <code>warp-cli</code> and <code>warp-svc</code>, and it is not affiliated with Cloudflare, Inc.</p></details>
-      <details><summary>Does Rat WARP work with Cloudflare Zero Trust?</summary><p>Yes. Join your Zero Trust team from the setup screen. Settings that your organization controls show as locked.</p></details>
-      <details><summary>Which Linux distributions does Rat WARP support?</summary><p>Any 64-bit Linux with glibc 2.35 or newer and Vulkan, on Wayland or X11. It can install WARP on Ubuntu, Debian, Linux Mint, Fedora, RHEL, Rocky Linux, AlmaLinux, Arch, Manjaro and CachyOS.</p></details>
     </div>
   </section>
 
-  <section aria-labelledby="get">
-    <div class="wrap closing">
-      <img src="logo.svg" width="400" height="200" alt="Rat WARP logo, a rat drawn in orange dots">
-      <h2 id="get">Get Rat WARP</h2>
-      <a class="button" href="https://github.com/ratbase/rat-warp/releases/latest">Download AppImage</a>
-    </div>
-  </section>
-</main>
 
 <footer>
   <div class="wrap">

@@ -19,6 +19,7 @@ pick a mode and change settings without the terminal. It also installs WARP for 
 - All seven WARP modes, split tunnel, Families filter and fallback domains
 - Tray menu, and a setup screen that installs WARP for you
 - Works with free WARP and Zero Trust, on Wayland and X11
+- About 24 MB of memory in the tray, a sixth of Cloudflare's own app ([comparison](docs/comparison.md))
 
 ## Install
 

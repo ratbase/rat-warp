@@ -56,6 +56,8 @@ pub struct WarpState {
     pub speed: SpeedTest,
     pub setup: Option<Setup>,
     pub trace: Trace,
+    /// Zero Trust asked to sign in again.
+    pub needs_sign_in: bool,
     last_action: Option<Instant>,
     tray: Option<TrayHandle>,
     _tasks: Vec<Task<()>>,
@@ -96,14 +98,20 @@ impl WarpState {
             }
         });
 
-        let (tx, rx) = async_channel::bounded::<()>(1);
+        let (tx, rx) = async_channel::bounded::<warp::Event>(4);
         std::thread::spawn(move || {
-            warp::listen(|| {
-                let _ = tx.try_send(());
+            warp::listen(|ev| {
+                let _ = tx.try_send(ev);
             })
         });
         let listener = cx.spawn(async move |this, cx| {
-            while rx.recv().await.is_ok() {
+            while let Ok(ev) = rx.recv().await {
+                if let warp::Event::SignIn(needed) = ev {
+                    let _ = this.update(cx, |s, cx| {
+                        s.needs_sign_in = needed;
+                        cx.notify();
+                    });
+                }
                 if !this.read_with(cx, |s, _| s.is_ready()).unwrap_or(false) {
                     continue;
                 }
@@ -158,6 +166,7 @@ impl WarpState {
             speed: SpeedTest::default(),
             setup: None,
             trace: Trace::new(),
+            needs_sign_in: false,
             last_action: None,
             tray,
             _tasks: vec![ticker, listener, setup_watch],
@@ -273,6 +282,12 @@ impl WarpState {
                 s.trace = trace;
             }
         });
+    }
+
+    /// Opens the Zero Trust sign-in page in the browser.
+    pub fn sign_in(&mut self, cx: &mut Context<Self>) {
+        self.needs_sign_in = false;
+        self.run(warp::reauth, cx);
     }
 
     pub fn speed_test(&mut self, cx: &mut Context<Self>) {

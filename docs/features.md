@@ -21,6 +21,9 @@ The home screen has no settings. It shows the on/off switch, the status, the liv
 upload speed, the latency to the Cloudflare edge, and where you exit: mode, data center, exit IP,
 and if Cloudflare sees your traffic as WARP or WARP+.
 
+When Zero Trust asks you to sign in again, a banner with a **Sign in** button shows above the
+stats.
+
 A grid of round dots surrounds the switch. It glows orange when WARP is on and grey when it is
 off. A state change sends a ripple through the grid, and the dots pulse amber while WARP connects.
 
@@ -40,7 +43,7 @@ apply to personal accounts, so Rat WARP hides them on Zero Trust.
 | Split tunnel | Add and remove rules: an IP, a CIDR range or a hostname. |
 | DNS | See the query count, set the Families filter and edit the fallback domains. |
 | Networks | See the active interface. Personal accounts set trusted networks, where WARP turns off. Zero Trust accounts can reach the local network for a while and pick a virtual network. |
-| Diagnostics | Run a speed test against `speed.cloudflare.com` and copy the result. See what Cloudflare's trace reports. Save a `warp-diag` zip to Downloads. |
+| Diagnostics | Run a speed test against `speed.cloudflare.com` and copy the result. See the tunnel protocol, endpoint, packet loss and encryption, and what Cloudflare's trace reports. Save a `warp-diag` zip to Downloads. |
 | Account | See the plan, organization and whether the device is managed. Copy the device ID and public key. Enter a WARP+ key, or on Zero Trust sign in again and apply an admin code. Stop the Cloudflare One app from opening on every connect. |
 | About | A short intro, the version, and links to the source code and issues. |
 

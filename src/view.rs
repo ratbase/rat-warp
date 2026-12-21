@@ -319,6 +319,29 @@ impl MainView {
                 .child(top)
                 .child(enter(hero, "hero", 0))
                 .when_some(s.error.clone(), |d, err| d.child(error_box(err)))
+                .when(s.needs_sign_in, |d| {
+                    d.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .p_3()
+                            .rounded_lg()
+                            .bg(rgb(SURFACE))
+                            .border_1()
+                            .border_color(rgb(AMBER))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .text_sm()
+                                    .child("Your organization asks you to sign in again."),
+                            )
+                            .child(
+                                primary_button("banner-sign-in", "Sign in", true)
+                                    .on_click(on_state(&self.state, |s, cx| s.sign_in(cx))),
+                            ),
+                    )
+                })
                 .child(enter(traffic, "traffic", stagger(1)))
                 .child(enter(connection, "connection", stagger(2))),
         )
@@ -673,7 +696,27 @@ impl MainView {
                 .filter_map(|&k| speedtest::get(&s.trace, k).map(|v| mono_row(k, v.to_string()))),
         );
 
-        stack().child(speed).child(edge).child(
+        let tunnel = s.live.as_ref().and_then(|l| l.tunnel.clone());
+        let link =
+            tunnel.map(|t| {
+                section_info(
+                "Tunnel",
+                "How this device talks to Cloudflare right now. Useful when you report a problem.",
+            )
+            .when_some(t.protocol, |d, p| d.child(row("Protocol", p)))
+            .when_some(t.endpoint, |d, e| d.child(mono_row("Endpoint", e)))
+            .when_some(t.loss, |d, l| d.child(row("Packet loss", format!("{:.2}%", l * 100.))))
+            .when_some(t.tls, |d, v| {
+                let pq = if t.post_quantum { " · post-quantum" } else { "" };
+                d.child(row("Encryption", format!("{v}{pq}")))
+            })
+            });
+
+        stack()
+            .child(speed)
+            .children(link)
+            .child(edge)
+            .child(
             section_info(
                 "Diagnostics file",
                 "Collects WARP logs into a zip in your Downloads folder, for a bug report or Cloudflare support. It can take a minute.",
@@ -779,7 +822,7 @@ impl MainView {
                     .child(
                         div().flex().child(
                             button("reauth", Some(Icon::Refresh), "Sign in again", true)
-                                .on_click(act(&self.state, warp::reauth)),
+                                .on_click(on_state(&self.state, |s, cx| s.sign_in(cx))),
                         ),
                     ),
                 )

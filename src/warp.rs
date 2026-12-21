@@ -39,6 +39,11 @@ pub struct Tunnel {
     pub latency_ms: Option<u64>,
     pub bytes_sent: u64,
     pub bytes_received: u64,
+    pub protocol: Option<String>,
+    pub endpoint: Option<String>,
+    pub loss: Option<f64>,
+    pub tls: Option<String>,
+    pub post_quantum: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -227,6 +232,14 @@ fn live() -> Result<Live> {
             latency_ms: u64_at(&t, "/estimated_latency_ms"),
             bytes_sent: u64_at(&t, "/bytes_sent").unwrap_or(0),
             bytes_received: u64_at(&t, "/bytes_received").unwrap_or(0),
+            protocol: str_at(&t, "/protocol"),
+            endpoint: ["/v4_endpoint", "/v6_endpoint"]
+                .iter()
+                .filter_map(|p| str_at(&t, p))
+                .find(|e| !e.starts_with("0.0.0.0") && e != "::"),
+            loss: t.pointer("/estimated_loss").and_then(Value::as_f64),
+            tls: str_at(&t, "/tls/version"),
+            post_quantum: bool_at(&t, "/tls/post_quantum_enabled"),
         });
     }
     Ok(live)
@@ -364,7 +377,23 @@ pub fn poll(with_details: bool) -> Result<Poll> {
 }
 
 /// Blocks forever. Calls `on_event` each time warp-svc reports a status change.
-pub fn listen(on_event: impl Fn()) {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Event {
+    Changed,
+    /// Zero Trust asks the user to sign in again (`true`), or the sign-in finished (`false`).
+    SignIn(bool),
+}
+
+fn classify(line: &str) -> Event {
+    let l = line.to_lowercase().replace([' ', '_', '-'], "");
+    match (l.contains("teamsreauth"), l.contains("complete")) {
+        (true, false) => Event::SignIn(true),
+        (true, true) => Event::SignIn(false),
+        _ => Event::Changed,
+    }
+}
+
+pub fn listen(on_event: impl Fn(Event)) {
     loop {
         let mut cmd = Command::new("warp-cli");
         cmd.args(["--accept-tos", "-l", "status"])
@@ -381,8 +410,8 @@ pub fn listen(on_event: impl Fn()) {
         let child = cmd.spawn();
         if let Ok(mut child) = child {
             if let Some(out) = child.stdout.take() {
-                for _ in BufReader::new(out).lines().map_while(Result::ok) {
-                    on_event();
+                for line in BufReader::new(out).lines().map_while(Result::ok) {
+                    on_event(classify(&line));
                 }
             }
             let _ = child.wait();
@@ -503,6 +532,16 @@ pub fn remove_trusted_ssid(ssid: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn classifies_listener_lines() {
+        assert_eq!(classify("Status update: Connected"), Event::Changed);
+        assert_eq!(classify("Teams Reauth"), Event::SignIn(true));
+        assert_eq!(
+            classify("TeamsReauthComplete { callback_url_host: x }"),
+            Event::SignIn(false)
+        );
+    }
 
     #[test]
     fn reads_families_from_resolver() {
